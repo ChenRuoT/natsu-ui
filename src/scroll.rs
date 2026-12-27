@@ -6,9 +6,17 @@ use gpui::{
 use std::{cell::Cell, rc::Rc};
 
 #[derive(Default)]
-struct State {
-    handle: ScrollHandle,
+pub(crate) struct State {
+    pub handle: ScrollHandle,
     grab: Cell<Option<f32>>,
+}
+impl State {
+    pub fn on(handle: ScrollHandle) -> Rc<Self> {
+        Rc::new(Self {
+            handle,
+            grab: Cell::default(),
+        })
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -69,6 +77,83 @@ fn dimensions(track: Bounds<Pixels>, state: &State) -> Option<Thumb> {
     )
 }
 
+/// The thumb for a scrolling element, along its right edge. It grows under the
+/// pointer and can be dragged. Nothing is drawn while everything fits.
+pub(crate) fn bar(label: &str, data: Rc<State>, t: crate::Theme) -> gpui::Stateful<Div> {
+    let down = data.clone();
+    div()
+        .absolute()
+        .right_0()
+        .top_0()
+        .bottom_0()
+        .w(px(12.))
+        .id("scroll-thumb")
+        .debug_selector(|| format!("{}-scroll", label))
+        .on_mouse_down(MouseButton::Left, move |e, w, cx| {
+            let bounds = down.handle.bounds();
+            if let Some(thumb) = dimensions(bounds, &down) {
+                let y = (e.position.y - bounds.origin.y).as_f32();
+                let grab = if (thumb.top..=thumb.top + thumb.height).contains(&y) {
+                    y - thumb.top
+                } else {
+                    thumb.height * 0.5
+                };
+                down.grab.set(Some(grab));
+                down.handle
+                    .set_offset(point(px(0.), thumb.offset(y - grab)));
+                w.refresh();
+                cx.stop_propagation();
+            }
+        })
+        .child(
+            canvas(
+                |_, _, _| {},
+                move |bounds, _, w, _| {
+                    let Some(thumb) = dimensions(bounds, &data) else {
+                        data.grab.set(None);
+                        return;
+                    };
+                    let held = data.grab.get().is_some();
+                    let hot = held || bounds.contains(&w.mouse_position());
+                    let width = if hot { 6. } else { 3. };
+                    let rect = Bounds::new(
+                        bounds.origin + point(px(6. - width / 2.), px(thumb.top)),
+                        size(px(width), px(thumb.height)),
+                    );
+                    w.paint_quad(
+                        fill(rect, t.secondary.opacity(if hot { 0.55 } else { 0.34 }))
+                            .corner_radii(px(width / 2.)),
+                    );
+                    let drag = data.clone();
+                    w.on_mouse_event(move |e: &MouseMoveEvent, phase, w, _| {
+                        if !phase.capture() {
+                            return;
+                        }
+                        let Some(grab) = drag.grab.get() else { return };
+                        if e.pressed_button == Some(MouseButton::Left) {
+                            drag.handle.set_offset(point(
+                                px(0.),
+                                thumb.offset((e.position.y - bounds.origin.y).as_f32() - grab),
+                            ));
+                        } else {
+                            drag.grab.set(None);
+                        }
+                        w.refresh();
+                    });
+                    w.on_mouse_event(move |e: &MouseUpEvent, phase, w, _| {
+                        if phase.capture()
+                            && e.button == MouseButton::Left
+                            && data.grab.take().is_some()
+                        {
+                            w.refresh()
+                        }
+                    });
+                },
+            )
+            .size_full(),
+        )
+}
+
 impl RenderOnce for ScrollArea {
     fn render(self, w: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme();
@@ -79,78 +164,7 @@ impl RenderOnce for ScrollArea {
             .read(cx)
             .clone();
         let keys = data.clone();
-        let down = data.clone();
-        let bar = div()
-            .absolute()
-            .right_0()
-            .top_0()
-            .bottom_0()
-            .w(px(12.))
-            .id("scroll-thumb")
-            .debug_selector(|| format!("{}-scroll", self.label))
-            .on_mouse_down(MouseButton::Left, move |e, w, cx| {
-                let bounds = down.handle.bounds();
-                if let Some(thumb) = dimensions(bounds, &down) {
-                    let y = (e.position.y - bounds.origin.y).as_f32();
-                    let grab = if (thumb.top..=thumb.top + thumb.height).contains(&y) {
-                        y - thumb.top
-                    } else {
-                        thumb.height * 0.5
-                    };
-                    down.grab.set(Some(grab));
-                    down.handle
-                        .set_offset(point(px(0.), thumb.offset(y - grab)));
-                    w.refresh();
-                    cx.stop_propagation();
-                }
-            })
-            .child(
-                canvas(
-                    |_, _, _| {},
-                    move |bounds, _, w, _| {
-                        let Some(thumb) = dimensions(bounds, &data) else {
-                            data.grab.set(None);
-                            return;
-                        };
-                        let held = data.grab.get().is_some();
-                        let hot = held || bounds.contains(&w.mouse_position());
-                        let width = if hot { 6. } else { 3. };
-                        let rect = Bounds::new(
-                            bounds.origin + point(px(6. - width / 2.), px(thumb.top)),
-                            size(px(width), px(thumb.height)),
-                        );
-                        w.paint_quad(
-                            fill(rect, t.secondary.opacity(if hot { 0.55 } else { 0.34 }))
-                                .corner_radii(px(width / 2.)),
-                        );
-                        let drag = data.clone();
-                        w.on_mouse_event(move |e: &MouseMoveEvent, phase, w, _| {
-                            if !phase.capture() {
-                                return;
-                            }
-                            let Some(grab) = drag.grab.get() else { return };
-                            if e.pressed_button == Some(MouseButton::Left) {
-                                drag.handle.set_offset(point(
-                                    px(0.),
-                                    thumb.offset((e.position.y - bounds.origin.y).as_f32() - grab),
-                                ));
-                            } else {
-                                drag.grab.set(None);
-                            }
-                            w.refresh();
-                        });
-                        w.on_mouse_event(move |e: &MouseUpEvent, phase, w, _| {
-                            if phase.capture()
-                                && e.button == MouseButton::Left
-                                && data.grab.take().is_some()
-                            {
-                                w.refresh()
-                            }
-                        });
-                    },
-                )
-                .size_full(),
-            );
+        let bar = bar(&self.label, data, t);
         let handle = keys.handle.clone();
         div()
             .id(self.id)

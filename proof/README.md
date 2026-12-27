@@ -1,37 +1,48 @@
-# Natsu UI 0.2 本机验证
+# Natsu UI 0.3 本机验证
 
 2026-12-27 · Windows x64 · GPUI 0.3.9 · DirectX · Rust 1.101.0
 
 ## 看效果
 
-[浅色总览](light.png) · [深色总览](dark.png) · [三种材质对照](lab.png) · [小窗口英文](compact.png) · [隔离的 Natsu 首启页](host.png)
+[浅色全部页面](light.png) · [深色全部页面](dark.png) · [仅侧栏与整窗玻璃对照](reach.png) · [三种材质对照](lab.png) · [小窗口英文](compact.png) · [隔离的 Natsu 首启页](host.png)
 
 | 交互陈列 | 浅色 | 深色 |
 | --- | --- | --- |
 | 组件总览 | [查看](gallery-light-0.png) | [查看](gallery-dark-0.png) |
 | 按钮与操作 | [查看](gallery-light-1.png) | [查看](gallery-dark-1.png) |
-| 选择与调节 | [查看](gallery-light-2.png) | [查看](gallery-dark-2.png) |
-| 布局与表单 | [查看](gallery-light-3.png) | [查看](gallery-dark-3.png) |
-| 状态与反馈 | [查看](gallery-light-4.png) | [查看](gallery-dark-4.png) |
-| 浮层与菜单 | [查看](gallery-light-5.png) | [查看](gallery-dark-5.png) |
-| 图标库 | [查看](gallery-light-6.png) | [查看](gallery-dark-6.png) |
-| 光影实验室 | [查看](gallery-light-7.png) | [查看](gallery-dark-7.png) |
-| 确认对话框 | [查看](gallery-light-8.png) | [查看](gallery-dark-8.png) |
-| 快速外观设置 | [查看](gallery-light-9.png) | [查看](gallery-dark-9.png) |
-| 英文总览 | [查看](gallery-light-10.png) | [查看](gallery-dark-10.png) |
-| 液态面板压住花团，磨砂 18% | [查看](gallery-light-11.png) | [查看](gallery-dark-11.png) |
-| 展开的选择列表 | [查看](gallery-light-12.png) | [查看](gallery-dark-12.png) |
-| 按住滑条，旋钮变成镜片 | [查看](gallery-light-13.png) | [查看](gallery-dark-13.png) |
-| 同一位置，磨砂材质 | [查看](gallery-light-14.png) | [查看](gallery-dark-14.png) |
-| 同一位置，实色材质 | [查看](gallery-light-15.png) | [查看](gallery-dark-15.png) |
+| 文本与输入 | [查看](gallery-light-2.png) | [查看](gallery-dark-2.png) |
+| 选择与调节 | [查看](gallery-light-3.png) | [查看](gallery-dark-3.png) |
+| 日期与时间 | [查看](gallery-light-4.png) | [查看](gallery-dark-4.png) |
+| 布局与表单 | [查看](gallery-light-5.png) | [查看](gallery-dark-5.png) |
+| 导航 | [查看](gallery-light-6.png) | [查看](gallery-dark-6.png) |
+| 列表与数据 | [查看](gallery-light-7.png) | [查看](gallery-dark-7.png) |
+| 状态与反馈 | [查看](gallery-light-8.png) | [查看](gallery-dark-8.png) |
+| 浮层与菜单 | [查看](gallery-light-9.png) | [查看](gallery-dark-9.png) |
+| 图标库 | [查看](gallery-light-10.png) | [查看](gallery-dark-10.png) |
+| 光影实验室 | [查看](gallery-light-11.png) | [查看](gallery-dark-11.png) |
+| 确认对话框 | [查看](gallery-light-12.png) | [查看](gallery-dark-12.png) |
+| 快速外观设置 | [查看](gallery-light-13.png) | [查看](gallery-dark-13.png) |
+| 英文总览 | [查看](gallery-light-14.png) | [查看](gallery-dark-14.png) |
+| 液态面板压住花团，磨砂 18% | [查看](gallery-light-15.png) | [查看](gallery-dark-15.png) |
+| 展开的选择列表 | [查看](gallery-light-16.png) | [查看](gallery-dark-16.png) |
+| 按住滑条，旋钮变成镜片 | [查看](gallery-light-17.png) | [查看](gallery-dark-17.png) |
+| 光影面板，磨砂材质 | [查看](gallery-light-18.png) | [查看](gallery-dark-18.png) |
+| 光影面板，实色材质 | [查看](gallery-light-19.png) | [查看](gallery-dark-19.png) |
+| 整窗玻璃，总览 | [查看](gallery-light-20.png) | [查看](gallery-dark-20.png) |
+| 整窗玻璃，列表与数据 | [查看](gallery-light-21.png) | [查看](gallery-dark-21.png) |
+| 命令面板 | [查看](gallery-light-22.png) | [查看](gallery-dark-22.png) |
+| 抽屉 | [查看](gallery-light-23.png) | [查看](gallery-dark-23.png) |
+| 三条消息 | [查看](gallery-light-24.png) | [查看](gallery-dark-24.png) |
+| 表单里的日期浮层 | [查看](gallery-light-25.png) | [查看](gallery-dark-25.png) |
 
-标准画面为 1010 × 646 逻辑像素。另有 810 × 565 窗口、应用缩放 115% 的[总览](compact-0.png)、[选择](compact-2.png)、[浮层](compact-5.png)和[光影](compact-7.png)。紧凑布局隐藏导航分组标题，正文由双栏折成单栏，可滚动。拼版为单页截图缩小后排列。
+标准画面为 1010 × 646 逻辑像素。三个较长页面的下半部分另存为[布局](lower-5.png)、[数据](lower-7.png)和[浮层](lower-9.png)。小窗口为 810 × 565、应用缩放 115%，正文由双栏折成单栏，导航和正文都可滚动。拼版由单页截图缩小后排列。
 
 ## 证据和限制
 
-- **测试**　12 个单元测试、1 个依赖检查、5 个集成测试和 6 个陈列交互测试。默认、glass、liquid 各通过 24 项，clippy 无警告。GPUI 测试窗口分发鼠标与键盘事件，覆盖拖出、取消、禁用、焦点恢复、菜单筛选、对话框循环、主题、语言和异步重置。0.2 新增列表挂在按钮下方、鼠标与方向键共用高亮、滑块位置和花园淡出边界的检查。具体见 [tests](../tests/)、[界面交互](../examples/gallery/tests.rs)、[主题](../src/theme.rs)、[光场](../src/garden/field.rs) 和 [滚动条](../src/scroll.rs)。
-- **颜色**　覆盖 11 套预设和两种模式下的语义墨色、主按钮、危险按钮和三级中性底色，目标为 4.5∶1。测试范围为令牌配对，无法推断任意桌面背景的合成对比度。
-- **光学**　[探针](../examples/optics.rs) 从 Windows 后端读回同一网格上的[实色](Solid.png)、[磨砂](Frosted.png)和[液态](Liquid.png)，把差异像素分为内部、边带、外部三类。画面为 684 × 387 像素。
+- **测试**　27 个单元测试、1 个依赖检查、23 个组件交互测试和 7 个陈列测试。默认、glass、liquid 各通过 58 项，clippy 无警告。GPUI 测试窗口分发鼠标、滚轮与键盘事件，覆盖文本编辑与输入法组字、拖动、禁用、焦点恢复、列表滚动、日期边界、消息排队和暂停、菜单筛选、主题与语言。具体见 [tests](../tests/)、[陈列交互](../examples/gallery/tests.rs) 和各源文件末尾。
+- **真机试用**　在真实窗口里点过导航、整窗玻璃、文本框输入中文、日期浮层、命令面板和关闭按钮。文字由工具直接发送，没有经过输入法候选窗。
+- **颜色**　覆盖 11 套预设和两种模式下的语义墨色、按钮和三级中性底色，目标为 4.5∶1。整窗玻璃另查了每种花瓣颜色上的正文和分组小字。未选中的导航项直接写在玻璃上，从截图量得 4.5 到 8∶1，花瓣若完全没有模糊，最低会到 2.9∶1。
+- **光学**　[探针](../examples/optics.rs) 从 Windows 后端读回同一网格上的[实色](Solid.png)、[磨砂](Frosted.png)和[液态](Liquid.png)，把差异像素分为内部、边带、外部三类。画面为 684 × 387 像素。着色器自 0.2 起未改，0.3 重测的数字相同。
 
   | 比较 | 内部 | 边带 | 外部 | 说明 |
   | --- | ---: | ---: | ---: | --- |
@@ -41,11 +52,21 @@
   | 液态，有投影与无投影 | 0 | 1816 | 67176 | 同上 |
 
   边带包含圆角、折射和边光，计数不代表单独的折射强度。投影两行的边带差异来自轮廓上的抗锯齿。
-- **截图**　[陈列入口](../examples/gallery/main.rs) 用隐藏窗口读取自身帧，开启减少动效以复现。打包的 exe 和解压到另一目录的便携版分别导出 36 张图，全部逐文件 SHA-256 相同。拼版由单页截图缩小后排列。
-- **动效**　`motion` 分组连续截取分段滑动和菜单展开的过程，用来人工检查中间帧。结果受时间影响，未存入本目录。
-- **负载**　发布版花园持续运动时，每版只测一次，约 10 秒，设备为 RTX 4060 Laptop。0.1 占单核 13.8%、GPU 3D 6.4%、内存 85 MB。0.2 占单核 8.7%、GPU 3D 4.0%、内存 86 MB。测量后着色器只改过一处边缘混合系数。这组数只说明新玻璃没有变重，不能当作帧率。
-- **宿主**　[隔离宿主](../tools/host-probe.ps1) 从本机 Git 仓库按 c96ba351 导出副本，接入 0.2 的 glass 配置，替换首启页底部的继续按钮。编译和原生渲染通过，依赖树只有一份 gpui-pre。入口使用内存数据库和默认偏好，仅渲染外观步骤。未执行真实项目导入、账号扫描或后续步骤。Natsu 工作树未改动。
-- **未做**　macOS / Linux 实机、屏幕阅读器、任意壁纸和长时间 GPU 负载。Windows 可执行程序为本地无签名构建。
+- **截图**　[陈列入口](../examples/gallery/main.rs) 用隐藏窗口读取自身帧，开启减少动效以复现。打包的 exe 和解压到另一目录的便携版分别导出 88 张图，逐文件 SHA-256 相同。本目录只存其中一部分，并做过无损压缩。
+- **动效**　`motion` 分组连续截取分段、抽屉、菜单、消息、折叠、标签条和滚轮的过程，用来人工检查中间帧。结果受时间影响，未存入本目录。
+- **负载**　发布版、窗口激活、花园运动，240 Hz 屏，RTX 4060 Laptop，每项测一次约 10 秒。只用来比较，不能当作帧率。
+
+  | 场景 | 单核 CPU | GPU 3D | 内存 |
+  | --- | ---: | ---: | ---: |
+  | 0.2 总览 | 8.7% | 4.0% | 86 MB |
+  | 0.3 总览，仅侧栏 | 10.7% | 2.6% | 87 MB |
+  | 0.3 总览，整窗玻璃 | 13.2% | 5.9% | 87 MB |
+  | 0.3 列表与数据，仅侧栏 | 15.1% | 2.8% | 79 MB |
+  | 0.3 列表与数据，整窗玻璃 | 19.4% | 7.1% | 86 MB |
+
+  「列表与数据」页有一枚转动的等待图标。它原先按屏幕刷新率重画，同一页曾占 77%（仅侧栏）和 102%（整窗）。改成[共用节拍](../src/beat.rs)后为表中数值。减少动效时为 0。
+- **宿主**　[隔离宿主](../tools/host-probe.ps1) 是本机 Natsu 仓库 c96ba351 的副本，接入 0.3 的 glass 配置重新编译，首启页渲染与 0.2 逐字节相同，依赖树只有一份 gpui-pre。只替换了底部的继续按钮，未接入 0.3 的新组件，也未执行真实项目导入、账号扫描或后续步骤。Natsu 工作树未改动。
+- **未做**　macOS / Linux 实机、屏幕阅读器、真实输入法候选窗、任意壁纸和长时间 GPU 负载。用 Tab 移到滚动区外的控件时，滚动区不会自动跟过去，GPUI 目前没有提供焦点控件的位置。Windows 可执行程序为本地无签名构建。
 
 ## 复现
 
@@ -63,7 +84,7 @@ sh tools/shots.sh target/release/examples/gallery.exe target/gallery-proof
 .\tools\package.ps1
 ```
 
-`shots.sh` 需要 Git Bash，会同时导出浅色、深色和紧凑三组。也可以直接运行 `gallery.exe --capture 目录 [light|dark|compact|motion] [帧号,帧号]`。探针把三张图写到当前目录下的 proof。独立宿主检查需要本机 Natsu 仓库和已缓存的原生依赖。脚本会在 target 下创建隔离副本，已有同名副本时停止以保留现场。复用现有副本可按脚本末尾的命令重建。取帧入口为 [host-probe.rs](../tools/host-probe.rs)。
+`shots.sh` 需要 Git Bash，会同时导出浅色、深色、两组页尾和紧凑五组。也可以直接运行 `gallery.exe --capture 目录 [light|dark|lower|lower-dark|compact|motion] [帧号,帧号]`。帧号 0 到 11 为页面，12 起按上表顺序。探针把三张图写到当前目录下的 proof。独立宿主检查需要本机 Natsu 仓库和已缓存的原生依赖。脚本会在 target 下创建隔离副本，已有同名副本时停止以保留现场。复用现有副本可按脚本末尾的命令重建。取帧入口为 [host-probe.rs](../tools/host-probe.rs)。
 
 ```powershell
 .\tools\host-probe.ps1 -Natsu ..\natsu

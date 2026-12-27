@@ -3,6 +3,8 @@ use gpui::{
     App, ClickEvent, Div, ElementId, Role, SharedString, Stateful, Window, div, prelude::*, px,
 };
 
+/// A press that more than one element can report.
+pub(crate) type Click = std::rc::Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 type Handler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
 pub(crate) struct Action {
@@ -326,8 +328,16 @@ impl RenderOnce for NavItem {
                 el.bg(t.fill_hover).font_weight(gpui::FontWeight::MEDIUM)
             })
             .when(disabled, |el| el.opacity(0.55))
-            .when(!disabled && !self.selected, |el| {
-                el.hover(move |s| s.bg(t.fill).text_color(t.text))
+            // GPUI only forgets a hover while the style is there, so it always is.
+            .when(!disabled, |el| {
+                let on = self.selected;
+                el.hover(move |s| {
+                    if on {
+                        s
+                    } else {
+                        s.bg(t.fill).text_color(t.text)
+                    }
+                })
             })
             .child(Icon::new(self.icon).ink(mark))
             .child(name)

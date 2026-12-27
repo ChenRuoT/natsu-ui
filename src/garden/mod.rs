@@ -1,15 +1,13 @@
 //! Soft ambient lighting on a fixed lattice, with no application dependencies.
 mod field;
-use crate::{ActiveTheme, Mode, display::unit};
+use crate::{ActiveTheme, Mode, beat, display::unit};
+#[cfg(test)]
+pub(crate) use field::pigments;
 use gpui::{
     App, Bounds, Edges, ElementId, Pixels, Point, Rgba, Window, canvas, fill, point, prelude::*,
     px, size,
 };
-use std::{
-    cell::RefCell,
-    rc::Rc,
-    time::{Duration, Instant},
-};
+use std::{cell::RefCell, rc::Rc, time::Instant};
 
 struct Frame {
     field: field::Garden,
@@ -17,7 +15,6 @@ struct Frame {
     last: Option<Instant>,
     at: Point<Pixels>,
     moved: Instant,
-    pending: bool,
 }
 impl Frame {
     fn create() -> Self {
@@ -27,7 +24,6 @@ impl Frame {
             last: None,
             at: point(px(-1.), px(-1.)),
             moved: Instant::now(),
-            pending: false,
         }
     }
     fn paint(&mut self, b: Bounds<Pixels>, w: &mut Window, look: Look) {
@@ -191,19 +187,8 @@ impl RenderOnce for HydrangeaGarden {
         let playing = self.playing && !cx.reduce_motion() && w.is_window_active() && power > 0.;
         let state = w.use_keyed_state(self.id, cx, |_, _| Rc::new(RefCell::new(Frame::create())));
         let data = state.read(cx).clone();
-        if playing && !data.borrow().pending {
-            data.borrow_mut().pending = true;
-            let weak = state.downgrade();
-            cx.spawn(async move |cx| {
-                cx.background_executor()
-                    .timer(Duration::from_millis(42))
-                    .await;
-                let _ = weak.update(cx, |data, cx| {
-                    data.borrow_mut().pending = false;
-                    cx.notify()
-                });
-            })
-            .detach();
+        if playing {
+            beat::again(beat::DRIFT, w, cx);
         }
         let look = Look {
             playing,

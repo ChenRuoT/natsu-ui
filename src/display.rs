@@ -2,7 +2,6 @@ use crate::*;
 use gpui::{
     App, Div, FontWeight, Hsla, Role, SharedString, Window, canvas, div, prelude::*, px, relative,
 };
-use std::{sync::OnceLock, time::Instant};
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 pub enum Tone {
@@ -14,7 +13,7 @@ pub enum Tone {
     Danger,
 }
 impl Tone {
-    fn ink(self, t: Theme) -> Hsla {
+    pub(crate) fn ink(self, t: Theme) -> Hsla {
         match self {
             Self::Neutral => t.secondary,
             Self::Info => t.focus,
@@ -23,7 +22,7 @@ impl Tone {
             Self::Danger => t.danger,
         }
     }
-    fn icon(self) -> IconName {
+    pub(crate) fn icon(self) -> IconName {
         match self {
             Self::Neutral | Self::Info => IconName::Dot,
             Self::Success => IconName::Success,
@@ -150,7 +149,7 @@ impl RenderOnce for Group {
             .w_full()
             .flex_none()
             .rounded(GROUP)
-            .bg(t.panel)
+            .bg(material::ground(t, cx))
             .text_color(t.text)
             .text_size(BODY)
     }
@@ -207,12 +206,14 @@ impl RenderOnce for Row {
     }
 }
 
-/// The editor inside this shell belongs to the host.
+/// A label above, a hint or a problem below. What goes inside belongs to the
+/// host.
 #[derive(IntoElement)]
 pub struct Field {
     label: SharedString,
     hint: Option<SharedString>,
     error: bool,
+    bare: bool,
     body: Div,
 }
 impl Field {
@@ -221,8 +222,14 @@ impl Field {
             label: label.into(),
             hint: None,
             error: false,
-            body: div().min_h(HEIGHT).flex().items_center().px(px(9.)),
+            bare: false,
+            body: div().min_h(HEIGHT).flex().items_center(),
         }
+    }
+    /// Around a [`TextInput`], which brings its own ground.
+    pub fn bare(mut self) -> Self {
+        self.bare = true;
+        self
     }
     pub fn hint(mut self, text: impl Into<SharedString>) -> Self {
         self.hint = Some(text.into());
@@ -248,8 +255,8 @@ impl RenderOnce for Field {
             .text_size(BODY)
             .text_color(t.text)
             .child(self.label)
-            .child(
-                self.body
+            .child(self.body.when(!self.bare, |v| {
+                v.px(px(9.))
                     .rounded(RADIUS)
                     .bg(t.fill)
                     .border_1()
@@ -257,8 +264,8 @@ impl RenderOnce for Field {
                         t.danger
                     } else {
                         gpui::transparent_black()
-                    }),
-            )
+                    })
+            }))
             .when_some(self.hint, |el, h| {
                 el.child(
                     div()
@@ -411,11 +418,10 @@ impl Spinner {
 }
 impl RenderOnce for Spinner {
     fn render(self, w: &mut Window, cx: &mut App) -> impl IntoElement {
-        static ZERO: OnceLock<Instant> = OnceLock::new();
         let ink = self.0.unwrap_or(cx.theme().focus);
         let angle = if !cx.reduce_motion() && w.is_window_active() {
-            w.request_animation_frame();
-            ZERO.get_or_init(Instant::now).elapsed().as_secs_f32() * 6.4
+            beat::again(beat::TURN, w, cx);
+            beat::seconds() * 6.4
         } else {
             0.
         };

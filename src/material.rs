@@ -35,6 +35,43 @@ impl Material {
     }
 }
 
+/// How much of the window is glass. A preference: long reading is calmer on a
+/// plain canvas, so content starts there and the user may choose otherwise.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Reach {
+    /// Navigation and overlays. Content sits on opaque groups.
+    #[default]
+    Sidebar,
+    /// One sheet under navigation and content. See [`Panel::sheet`].
+    Window,
+}
+impl gpui::Global for Reach {}
+impl Reach {
+    pub fn install(self, cx: &mut App) {
+        cx.set_global(self);
+        cx.refresh_windows();
+    }
+    /// Solid surfaces have nothing to extend.
+    pub fn effective(cx: &App) -> Self {
+        if Material::Liquid.effective(cx) == Material::Solid {
+            return Self::Sidebar;
+        }
+        cx.try_global::<Self>().copied().unwrap_or_default()
+    }
+}
+/// How much of the backdrop a sheet covers at least, and what a group on it
+/// adds. Together they keep small text legible over any flower.
+const SHEET: f32 = 0.66;
+const VEIL: f32 = 0.58;
+/// The ground of grouped content. On a sheet it is a flat veil. A second blur
+/// would stack grey on grey.
+pub(crate) fn ground(t: Theme, cx: &App) -> Hsla {
+    match Reach::effective(cx) {
+        Reach::Sidebar => t.panel,
+        Reach::Window => t.panel.opacity(VEIL),
+    }
+}
+
 /// Whether this build ships the renderer that draws glass in one pass.
 const GLASS_PASS: bool = cfg!(all(feature = "liquid", windows));
 
@@ -125,6 +162,8 @@ pub struct Panel {
     expanded: bool,
     lifted: bool,
     flush: bool,
+    sheet: bool,
+    radius: Pixels,
 }
 impl Panel {
     pub fn new(material: Material) -> Self {
@@ -135,6 +174,8 @@ impl Panel {
             expanded: false,
             lifted: false,
             flush: false,
+            sheet: false,
+            radius: PANEL,
         }
     }
     /// Use the containing box as the optical surface, e.g. a sidebar.
@@ -142,10 +183,21 @@ impl Panel {
         self.expanded = true;
         self
     }
+    /// The one surface under a whole window. It covers enough of the backdrop
+    /// to read on, however light the frost.
+    pub fn sheet(mut self) -> Self {
+        self.sheet = true;
+        self.expanded()
+    }
     /// Float above the content with a shadow. Reserve it for overlays and
     /// surfaces the user can move.
     pub fn lifted(mut self) -> Self {
         self.lifted = true;
+        self
+    }
+    /// Another corner radius, e.g. half the height for a capsule.
+    pub fn round(mut self, radius: Pixels) -> Self {
+        self.radius = radius;
         self
     }
     /// A flat sheet without the refracting rim.
@@ -170,10 +222,15 @@ impl RenderOnce for Panel {
         let material = self.material.effective(cx);
         let liquid = material == Material::Liquid;
         let glass = Glass {
-            tint: t.panel,
-            cover: if dark { 0.30 } else { 0.26 } + 0.54 * self.frost,
-            frost: self.frost,
-            radius: PANEL,
+            // Groups are panel coloured, so the sheet under them is not.
+            tint: if self.sheet { t.canvas } else { t.panel },
+            cover: (if dark { 0.30 } else { 0.26 } + 0.54 * self.frost).max(if self.sheet {
+                SHEET
+            } else {
+                0.
+            }),
+            frost: self.frost.max(if self.sheet { 0.5 } else { 0. }),
+            radius: self.radius,
             bezel: if self.flush { 0. } else { 13. },
             lift: if self.lifted { 40. } else { 0. },
             light: match (self.flush, dark) {
@@ -184,7 +241,7 @@ impl RenderOnce for Panel {
         };
         div()
             .relative()
-            .rounded(PANEL)
+            .rounded(self.radius)
             .when(self.expanded, |v| v.size_full())
             .when(
                 self.lifted && (material == Material::Solid || !GLASS_PASS),
@@ -204,7 +261,7 @@ impl RenderOnce for Panel {
             )
             .child(
                 self.base
-                    .rounded(PANEL)
+                    .rounded(self.radius)
                     .overflow_hidden()
                     .when(self.expanded, |v| v.size_full()),
             )
@@ -214,7 +271,7 @@ impl RenderOnce for Panel {
                     div()
                         .absolute()
                         .inset_0()
-                        .rounded(PANEL)
+                        .rounded(self.radius)
                         .border_1()
                         .border_color(t.stroke),
                 )
@@ -223,4 +280,25 @@ impl RenderOnce for Panel {
 }
 pub fn panel(material: Material) -> Panel {
     Panel::new(material)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Accent, contrast};
+    #[test]
+    fn small_text_stays_legible_on_a_sheet_over_the_garden() {
+        for (mode, flowers) in [
+            (Mode::Light, crate::garden::pigments(false)),
+            (Mode::Dark, crate::garden::pigments(true)),
+        ] {
+            let t = Theme::new(mode, Accent::Glacier);
+            for flower in flowers {
+                let sheet = flower.blend(t.canvas.opacity(SHEET));
+                let group = sheet.blend(t.panel.opacity(VEIL));
+                assert!(contrast(sheet, t.text) >= 4.5, "{mode:?} {flower:?}");
+                assert!(contrast(group, t.secondary) >= 4.5, "{mode:?} {flower:?}");
+            }
+        }
+    }
 }

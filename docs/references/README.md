@@ -15,6 +15,23 @@
 | 为什么有透明度却没有真模糊 | [GPUI 背景绘制](https://github.com/ChenRuoT/natsu/blob/c96ba351498a8c0320fbda7601de02cf9b9611af/vendor/gpui-pre/src/style.rs#L713-L754) → [标记](https://github.com/ChenRuoT/natsu/blob/c96ba351498a8c0320fbda7601de02cf9b9611af/vendor/gpui-pre/src/scene.rs#L552-L583) → [DirectX](https://github.com/ChenRuoT/natsu/blob/c96ba351498a8c0320fbda7601de02cf9b9611af/vendor/gpui-pre-windows/src/directx_renderer.rs#L810-L846) | [原生面板](../../design/round-5/native/src/material.rs) |
 | 花园为什么不能一直满亮 | [品牌](https://github.com/ChenRuoT/natsu/blob/c96ba351498a8c0320fbda7601de02cf9b9611af/docs/brand.md) · [原生光场](https://github.com/ChenRuoT/natsu/blob/c96ba351498a8c0320fbda7601de02cf9b9611af/crates/natsu-gpui/src/onboarding/field.rs) | [第三轮密度实验](../../design/round-3/README.md) · [第五轮检查](../../design/round-5/check.py) |
 
+## 0.3 补齐基础组件时用到的依据
+
+Liquid Glass 各页只读交互说明，未取用代码。Ely 按固定提交读源码，未复制文件，也未作为依赖。
+
+| 组件 | 看了什么 | 采用 | 没有采用 |
+| --- | --- | --- | --- |
+| TabBar、Toolbar | [Tab Bar](https://liquidglass.onemorethink.dev/docs/tab-bar) · [Button Group](https://liquidglass.onemorethink.dev/docs/button-group) | 一枚镜片在各项之间移动，可以按住拖动选择 | 弹簧回弹、文字放大 |
+| ActionButton、SlideToConfirm | [Action Button](https://liquidglass.onemorethink.dev/docs/action-button) · [Slide to Confirm](https://liquidglass.onemorethink.dev/docs/slide-to-confirm) | 等待、成功、失败在原按钮里切换。滑到底才确认，状态由宿主推进 | 水滴形变 |
+| Reel | [Date Reel](https://liquidglass.onemorethink.dev/docs/date-reel) | 滚筒式缩短行距和淡出，可甩动 | 整块玻璃外壳 |
+| Toast | [Toast](https://liquidglass.onemorethink.dev/docs/toast) · [Ely toast.rs](https://github.com/ELY-Open-Source/Ely-GPUI-Components/blob/44f2b25196021a67222bb800418afcba5337a341/crates/ely-core/src/feedback/toast.rs) | 排队、悬停暂停、进行中的消息原地更新 | 自动消失的错误 |
+| Disclosure、搜索框 | [Accordion](https://liquidglass.onemorethink.dev/docs/accordion) · [Search](https://liquidglass.onemorethink.dev/docs/search) | 展开状态由宿主持有，搜索框 Esc 清空 | 玻璃底的折叠条 |
+| TextInput | [Ely forms/text](https://github.com/ELY-Open-Source/Ely-GPUI-Components/tree/44f2b25196021a67222bb800418afcba5337a341/crates/ely-core/src/forms/text) | 编辑、绘制、输入法分成三层，编辑逻辑可脱离窗口测试 | |
+| Calendar | [Ely calendar.rs](https://github.com/ELY-Open-Source/Ely-GPUI-Components/blob/44f2b25196021a67222bb800418afcba5337a341/crates/ely-core/src/forms/date/calendar.rs) | 方向键、PageUp / PageDown 的走法 | 组件内读系统时间 |
+| Tabs、Tree、Table、Split | [tabs.rs](https://github.com/ELY-Open-Source/Ely-GPUI-Components/blob/44f2b25196021a67222bb800418afcba5337a341/crates/ely-core/src/navigation/tabs.rs) · [tree](https://github.com/ELY-Open-Source/Ely-GPUI-Components/blob/44f2b25196021a67222bb800418afcba5337a341/crates/ely-core/src/lists/tree/mod.rs) · [table.rs](https://github.com/ELY-Open-Source/Ely-GPUI-Components/blob/44f2b25196021a67222bb800418afcba5337a341/crates/ely-core/src/tables/table.rs) · [split.rs](https://github.com/ELY-Open-Source/Ely-GPUI-Components/blob/44f2b25196021a67222bb800418afcba5337a341/crates/ely-core/src/layout/split.rs) | 只构建看得见的行，一个 Tab 停靠点加方向键，双击恢复分栏 | 组件内部保存选中和排序 |
+
+新增的 22 枚图标取自 [Hugeicons](https://github.com/hugeicons/hugeicons) 4.3.0 免费子集，许可见 [Hugeicons-MIT.txt](../../licenses/Hugeicons-MIT.txt)。
+
 ## 0.2 去塑料感时用到的依据
 
 - [Liquid Glass 布局页](https://liquidglass.onemorethink.dev/docs/layout)　按钮、工具栏、标签、滑条、菜单用玻璃，侧栏等大面积用普通面板。透明玻璃压在空白底色上会变成灰色药丸。采用「少用玻璃」这一条。侧栏仍用玻璃，因为花园就在它背后。

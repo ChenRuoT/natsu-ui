@@ -1,4 +1,5 @@
 use super::*;
+use crate::app::Page;
 use natsu_ui::IconName as I;
 
 pub fn stack() -> Div {
@@ -33,14 +34,14 @@ pub fn title(name: &'static str) -> Div {
         .child(name)
 }
 impl Gallery {
-    fn primary(&self, cx: &mut Context<Self>) -> Button {
+    pub fn primary(&self, cx: &mut Context<Self>) -> Button {
         Button::new("run", self.s("开始运行", "Run demo"))
             .primary()
             .icon(I::Play)
             .loading(self.loading)
             .on_click(cx.listener(|s, _, _, cx| s.run(cx)))
     }
-    fn notify_switch(&self, cx: &mut Context<Self>) -> Switch {
+    pub fn notify_switch(&self, cx: &mut Context<Self>) -> Switch {
         Switch::new(
             "notice",
             self.s("完成后通知", "Notify when done"),
@@ -51,7 +52,7 @@ impl Gallery {
             cx.notify()
         }))
     }
-    fn favorite(&self, cx: &mut Context<Self>) -> IconButton {
+    pub fn favorite(&self, cx: &mut Context<Self>) -> IconButton {
         IconButton::new(
             "star",
             self.s("收藏", "Favorite"),
@@ -67,7 +68,7 @@ impl Gallery {
             cx.notify()
         }))
     }
-    fn count(&self, cx: &mut Context<Self>) -> Stepper {
+    pub fn count(&self, cx: &mut Context<Self>) -> Stepper {
         Stepper::new(
             "count",
             self.counter,
@@ -146,7 +147,7 @@ impl Gallery {
             cx.notify()
         }))
     }
-    fn segment(&self, cx: &mut Context<Self>) -> Segmented {
+    pub fn segment(&self, cx: &mut Context<Self>) -> Segmented {
         Segmented::new(
             "policy",
             self.s("运行方式", "Run mode"),
@@ -162,7 +163,7 @@ impl Gallery {
             cx.notify()
         }))
     }
-    fn select(&self, cx: &mut Context<Self>) -> Select {
+    pub fn select(&self, cx: &mut Context<Self>) -> Select {
         Select::new(
             "select",
             self.s("文件范围", "Scope"),
@@ -178,7 +179,7 @@ impl Gallery {
             cx.notify()
         }))
     }
-    fn check(&self, cx: &mut Context<Self>) -> Checkbox {
+    pub fn check(&self, cx: &mut Context<Self>) -> Checkbox {
         Checkbox::new(
             "check",
             self.s("保留历史记录", "Keep history"),
@@ -189,17 +190,17 @@ impl Gallery {
             cx.notify()
         }))
     }
-    fn favorite_row(&self, cx: &mut Context<Self>) -> Div {
+    pub fn favorite_row(&self, cx: &mut Context<Self>) -> Div {
         line()
             .child(self.primary(cx))
             .child(
                 Button::new("details", self.s("查看详情", "Details"))
-                    .on_click(cx.listener(|s, _, _, cx| s.activate(1, cx))),
+                    .on_click(cx.listener(|s, _, _, cx| s.activate(Page::Actions, cx))),
             )
             .child(self.favorite(cx))
     }
     pub fn move_panel(&mut self, pos: Point<Pixels>, w: &Window) {
-        let large = self.page == 7;
+        let large = self.page == Page::Lab;
         let width = if large { 380. } else { 340. };
         let dx = ((w.viewport_size().width.as_f32() - width - 252.) * 0.5).max(0.);
         let dy = if large { 62. } else { 40. };
@@ -411,8 +412,17 @@ impl Gallery {
     pub fn content(&self, cx: &mut Context<Self>) -> Div {
         let t = cx.theme();
         match self.page {
-            0 => self.overview(cx),
-            1 => stack()
+            Page::Overview => self.overview(cx),
+            Page::Text => self.text(cx),
+            Page::Selection => self.selection(cx),
+            Page::Time => self.time(cx),
+            Page::Layout => self.layout(cx),
+            Page::Navigation => self.navigation(cx),
+            Page::Data => self.data(cx),
+            Page::Feedback => self.feedback(cx),
+            Page::Overlays => self.overlays(cx),
+            Page::Icons => self.icons(cx),
+            Page::Actions => stack()
                 .child(
                     Group::new()
                         .child(title(self.s("按钮", "Button")))
@@ -468,6 +478,7 @@ impl Gallery {
                                 ),
                         ),
                 )
+                .child(self.richer_buttons(cx))
                 .child(pair(
                     Group::new()
                         .child(title(self.s("图标与提示", "Icons & tooltips")))
@@ -521,105 +532,13 @@ impl Gallery {
                                 I::Palette,
                             )
                             .completed(true)
-                            .on_click(cx.listener(|s, _, _, cx| s.activate(7, cx))),
+                            .on_click(cx.listener(|s, _, _, cx| s.activate(Page::Lab, cx))),
                             NavItem::new("locked", self.s("尚未开放", "Unavailable"), I::Lock)
                                 .disabled(self.s("演示项目", "Example only")),
                         )),
                 )
                 .child(self.report(t)),
-            2 => stack()
-                .child(pair(
-                    Group::new()
-                        .child(title(self.s("开关与复选", "Toggles")))
-                        .child(
-                            Row::new(self.s("完成后通知", "Notify when done"))
-                                .child(self.notify_switch(cx)),
-                        )
-                        .child(
-                            Row::new(self.s("禁用示例", "Read only")).child(
-                                Switch::new("readonly", self.s("只读开关", "Locked switch"), true)
-                                    .disabled(self.s("只读", "Locked")),
-                            ),
-                        )
-                        .child(self.check(cx))
-                        .child(
-                            Checkbox::new("all", self.s("选择全部", "Select all"), self.checked)
-                                .when(self.partial, |v| v.mixed())
-                                .on_change(cx.listener(|s, v: &bool, _, cx| {
-                                    s.partial = false;
-                                    s.checked = *v;
-                                    cx.notify()
-                                })),
-                        ),
-                    Group::new()
-                        .child(title(self.s("范围与数值", "Ranges")))
-                        .child(Row::new(self.s("运行方式", "Mode")).child(self.segment(cx)))
-                        .child(Row::new(self.s("数量", "Quantity")).child(self.count(cx)))
-                        .child(
-                            across()
-                                .child(SectionLabel::new(self.s("可拖动滑条", "Slider")))
-                                .child(format!("{}%", (self.range * 100.).round() as i32)),
-                        )
-                        .child(
-                            Slider::new("range", self.s("进度值", "Progress value"), self.range)
-                                .on_change(cx.listener(|s, v: &f32, _, cx| {
-                                    s.range = *v;
-                                    cx.notify()
-                                })),
-                        )
-                        .child(Progress::new(
-                            "readonly-progress",
-                            self.s("只读进度", "Progress"),
-                            self.range,
-                        )),
-                ))
-                .child(self.palette_card(cx)),
-            3 => stack()
-                .child(
-                    Group::new()
-                        .child(title(self.s("表单分组", "Form group")))
-                        .child(
-                            Row::new(self.s("保存范围", "Scope"))
-                                .detail(self.s(
-                                    "切换项目后，下方预览同步变化",
-                                    "The selected scope updates the preview.",
-                                ))
-                                .child(self.select(cx)),
-                        )
-                        .child(Divider)
-                        .child(
-                            Row::new(self.s("备份数量", "Copies"))
-                                .detail(self.s("允许 1 到 8 份", "Choose 1 to 8"))
-                                .child(self.count(cx)),
-                        )
-                        .child(Divider)
-                        .child(line().child(self.check(cx))),
-                )
-                .child(
-                    Group::new()
-                        .child(title(self.s("字段外壳", "Field shell")))
-                        .child(
-                            Field::new(self.s("保存摘要", "Summary"))
-                                .when(!self.checked, |b| {
-                                    b.error(self.s("请先启用历史记录", "Enable history first."))
-                                })
-                                .when(self.checked, |b| {
-                                    b.hint(self.s(
-                                        "内容由宿主提供，此处为只读预览",
-                                        "Read-only content supplied by the host.",
-                                    ))
-                                })
-                                .child(format!(
-                                    "{}    /    {}",
-                                    ["src/main.rs", "Natsu UI", "**/*"][self.choice],
-                                    self.counter
-                                )),
-                        ),
-                ),
-            4 => self.feedback(cx),
-            5 => self.overlays(cx),
-            6 => self.icons(cx),
-            _ => stack()
+            Page::Lab => stack()
                 .child(self.sample(cx, true))
                 .child(
                     Group::new()
@@ -656,7 +575,110 @@ impl Gallery {
                 .child(self.palette_card(cx)),
         }
     }
-    fn zoom_picker(&self, cx: &mut Context<Self>) -> Segmented {
+    fn richer_buttons(&self, cx: &mut Context<Self>) -> Div {
+        let t = cx.theme();
+        let formats = ["PNG", "SVG", "PDF"];
+        pair(
+            Group::new()
+                .child(title(self.s("更多按钮", "More buttons")))
+                .child(
+                    line()
+                        .child(
+                            SplitButton::new(
+                                "export",
+                                self.s("导出 PNG", "Export PNG"),
+                                self.s("其他格式", "Other formats"),
+                                formats,
+                            )
+                            .icon(I::Download)
+                            .on_click(cx.listener(|s, _, w, cx| {
+                                let toast =
+                                    Toast::new(s.s("已导出 PNG", "PNG exported"), Tone::Success);
+                                s.toast(toast, w, cx)
+                            }))
+                            .on_select(cx.listener(
+                                move |s, i: &usize, w, cx| {
+                                    let toast = Toast::new(
+                                        format!("{} {}", s.s("已导出", "Exported"), formats[*i]),
+                                        Tone::Success,
+                                    );
+                                    s.toast(toast, w, cx)
+                                },
+                            )),
+                        )
+                        .child(
+                            ActionButton::new("sync", self.s("同步", "Sync"), self.demo.sync)
+                                .says(
+                                    self.s("正在同步", "Syncing"),
+                                    self.s("已同步", "Synced"),
+                                    self.s("同步失败", "Sync failed"),
+                                )
+                                .icon(I::Upload)
+                                .on_click(
+                                    cx.listener(|s, _, _, cx| s.pretend(cx, |d| &mut d.sync)),
+                                ),
+                        ),
+                )
+                .child(
+                    line()
+                        .child(CopyButton::new(
+                            "copy",
+                            self.s("复制安装命令", "Copy command"),
+                            self.s("已复制", "Copied"),
+                            "cargo add natsu-ui",
+                        ))
+                        .child(note("cargo add natsu-ui", t))
+                        .child(div().w(px(8.)))
+                        .child(
+                            Link::new("go-lab", self.s("查看玻璃设置", "Glass settings"))
+                                .on_click(cx.listener(|s, _, _, cx| s.activate(Page::Lab, cx))),
+                        ),
+                ),
+            Group::new()
+                .child(title(
+                    self.s("工具栏与滑动确认", "Toolbar & slide to confirm"),
+                ))
+                .child(
+                    line().child(
+                        Toolbar::new("tools", self.s("编辑工具", "Editing"))
+                            .child(IconButton::new("undo", self.s("撤销", "Undo"), I::Undo))
+                            .child(IconButton::new("edit", self.s("编辑", "Edit"), I::Edit))
+                            .child(IconButton::new(
+                                "attach",
+                                self.s("附件", "Attach"),
+                                I::Attach,
+                            ))
+                            .divider()
+                            .child(IconButton::new(
+                                "link",
+                                self.s("插入链接", "Insert link"),
+                                I::Link,
+                            ))
+                            .child(
+                                IconButton::new("sparkles", self.s("润色", "Improve"), I::Sparkles)
+                                    .disabled(self.s("演示中不可用", "Not in this demo")),
+                            ),
+                    ),
+                )
+                .child(
+                    SlideToConfirm::new(
+                        "erase",
+                        self.s("滑动以清除缓存", "Slide to clear the cache"),
+                        self.demo.erase,
+                    )
+                    .says(
+                        self.s("正在清除", "Clearing"),
+                        self.s("缓存已清除", "Cache cleared"),
+                        self.s("清除失败", "Could not clear it"),
+                    )
+                    .on_confirm({
+                        let run = cx.listener(|s, _: &(), _, cx| s.pretend(cx, |d| &mut d.erase));
+                        move |w, cx| run(&(), w, cx)
+                    }),
+                ),
+        )
+    }
+    pub fn zoom_picker(&self, cx: &mut Context<Self>) -> Segmented {
         let options = [0.9, 1., 1.15];
         Segmented::new(
             "zoom",
@@ -670,7 +692,7 @@ impl Gallery {
             cx.notify()
         }))
     }
-    fn palette_card(&self, cx: &mut Context<Self>) -> Group {
+    pub fn palette_card(&self, cx: &mut Context<Self>) -> Group {
         let t = cx.theme();
         Group::new()
             .child(
@@ -681,200 +703,6 @@ impl Gallery {
             .child(self.swatches(cx, true))
             .child(Divider)
             .child(self.favorite_row(cx))
-    }
-    fn feedback(&self, cx: &mut Context<Self>) -> Div {
-        let labels = [
-            self.s("信息", "Info"),
-            self.s("成功", "Success"),
-            self.s("警告", "Warning"),
-            self.s("错误", "Error"),
-        ];
-        let tones = [Tone::Info, Tone::Success, Tone::Warning, Tone::Danger];
-        let messages = [
-            self.s("正在检查项目", "Checking the project."),
-            self.s("所有项目已检查完毕", "All checks passed."),
-            self.s("还有两个文件待确认", "Two files need your attention."),
-            self.s("无法读取示例文件", "Cannot read the sample file."),
-        ];
-        let mut badges = line().child(Badge::new(self.s("默认", "Neutral")));
-        for (label, tone) in labels.into_iter().zip(tones) {
-            badges = badges.child(Badge::new(label).tone(tone));
-        }
-        stack()
-            .child(
-                Group::new()
-                    .child(
-                        across().child(title(self.s("通知栏", "Notice"))).child(
-                            Segmented::new(
-                                "severity",
-                                self.s("提示类型", "Severity"),
-                                labels,
-                                self.status,
-                            )
-                            .on_change(cx.listener(
-                                |s, i: &usize, _, cx| {
-                                    s.status = *i;
-                                    cx.notify()
-                                },
-                            )),
-                        ),
-                    )
-                    .child(Notice::new(messages[self.status], tones[self.status]))
-                    .child(badges),
-            )
-            .child(pair(
-                Group::new()
-                    .child(title(self.s("进度与等待", "Progress & loading")))
-                    .child(
-                        across()
-                            .child(Spinner::new())
-                            .child(format!("{}%", (self.range * 100.).round() as i32)),
-                    )
-                    .child(Progress::new(
-                        "completion",
-                        self.s("进度", "Progress"),
-                        self.range,
-                    ))
-                    .child(
-                        Slider::new("adjust", self.s("调节进度", "Adjust value"), self.range)
-                            .on_change(cx.listener(|s, v: &f32, _, cx| {
-                                s.range = *v;
-                                cx.notify()
-                            })),
-                    )
-                    .child(line().child(self.primary(cx))),
-                Group::new().child(
-                    EmptyState::new(
-                        I::Inbox,
-                        self.s("暂无收藏", "No favorites"),
-                        self.s("在操作页添加第一项", "Add your first item in Actions."),
-                    )
-                    .child(
-                        Button::new("see", self.s("前往操作页", "Open actions"))
-                            .on_click(cx.listener(|s, _, _, cx| s.activate(1, cx))),
-                    ),
-                ),
-            ))
-            .child(self.report(cx.theme()))
-    }
-    fn overlays(&self, cx: &mut Context<Self>) -> Div {
-        let t = cx.theme();
-        let commands = [
-            self.s("复制名称", "Copy name"),
-            self.s("移动到", "Move to"),
-            self.s("归档", "Archive"),
-        ];
-        let groups = [
-            self.s("收件箱", "Inbox"),
-            self.s("收藏夹", "Favorites"),
-            self.s("稍后查看", "Later"),
-        ];
-        let icons = I::ALL.map(|i| format!("{i:?}"));
-        stack()
-            .child(
-                Group::new()
-                    .child(title(self.s("菜单与选择器", "Menu & select")))
-                    .child(
-                        Row::new(self.s("命令菜单", "Commands"))
-                            .detail(self.s(
-                                "演示命令只更新下方提示",
-                                "Demo commands update the notice below.",
-                            ))
-                            .child(
-                                natsu_ui::Menu::new(
-                                    "commands",
-                                    self.s("更多操作", "More actions"),
-                                    commands,
-                                )
-                                .submenu(
-                                    1,
-                                    groups,
-                                    cx.listener(move |s, i: &usize, _, cx| {
-                                        s.message = Some(
-                                            format!("{} · {}", commands[1], groups[*i]).into(),
-                                        );
-                                        cx.notify()
-                                    }),
-                                )
-                                .on_select(cx.listener(
-                                    move |s, i: &usize, _, cx| {
-                                        s.message = Some(
-                                            format!("{} · {}", commands[*i], s.s("模拟", "Demo"))
-                                                .into(),
-                                        );
-                                        cx.notify()
-                                    },
-                                )),
-                            ),
-                    )
-                    .child(Divider)
-                    .child(Row::new(self.s("文件范围", "File scope")).child(self.select(cx)))
-                    .child(Divider)
-                    .child(
-                        Row::new(self.s("图标选择", "Icon picker"))
-                            .detail(self.s(
-                                "展开后输入字母筛选，例如 star。退格键删除，方向键选择。",
-                                "Type star to filter. Backspace erases. Arrow keys move.",
-                            ))
-                            .child(Icon::new(self.picked))
-                            .child(
-                                Select::new(
-                                    "long",
-                                    self.s("选择图标", "Choose icon"),
-                                    icons,
-                                    I::ALL.iter().position(|v| *v == self.picked).unwrap(),
-                                )
-                                .filterable()
-                                .on_change(cx.listener(
-                                    |s, i: &usize, _, cx| {
-                                        s.picked = I::ALL[*i];
-                                        cx.notify()
-                                    },
-                                )),
-                            ),
-                    ),
-            )
-            .child(pair(
-                Group::new()
-                    .child(title(self.s("弹出面板", "Popover")))
-                    .child(note(
-                        self.s(
-                            "调整主题和磨砂，点击外部收起",
-                            "Change the tint or frost. Click outside to close.",
-                        ),
-                        t,
-                    ))
-                    .child(
-                        line().child(
-                            Button::new("prefs", self.s("快速设置", "Quick settings"))
-                                .icon(I::Palette)
-                                .on_click(cx.listener(|s, e: &ClickEvent, _, cx| {
-                                    s.pop = Some(e.position());
-                                    cx.notify()
-                                })),
-                        ),
-                    ),
-                Group::new()
-                    .child(title(self.s("确认对话框", "Dialog")))
-                    .child(note(
-                        self.s(
-                            "按 Esc 取消，Tab 在弹窗内移动",
-                            "Esc cancels. Tab stays inside the dialog.",
-                        ),
-                        t,
-                    ))
-                    .child(
-                        line().child(
-                            Button::new("confirm", self.s("清空记录", "Clear history"))
-                                .danger()
-                                .on_click(cx.listener(|s, _, _, cx| {
-                                    s.dialog = true;
-                                    cx.notify()
-                                })),
-                        ),
-                    ),
-            ))
-            .child(self.report(t))
     }
     fn icons(&self, cx: &mut Context<Self>) -> Div {
         let t = cx.theme();
@@ -918,7 +746,7 @@ impl Gallery {
                     ),
             )
     }
-    fn report(&self, _t: Theme) -> impl IntoElement + 'static {
+    pub fn report(&self, _t: Theme) -> impl IntoElement + 'static {
         if let Some(message) = &self.message {
             Notice::new(message.clone(), Tone::Success)
         } else {

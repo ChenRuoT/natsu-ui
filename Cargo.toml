@@ -1,6 +1,6 @@
 [package]
 name = "natsu-ui"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 license = "MIT"
 publish = false
@@ -19,8 +19,10 @@ liquid = ["glass"]
 [dependencies]
 gpui = { package = "gpui-pre", version = "=0.3.9", default-features = false }
 anyhow = "1"
+unicode-segmentation = "1.14"
 
 [dev-dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 gpui = { package = "gpui-pre", version = "=0.3.9", default-features = false, features = ["test-support"] }
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.9", default-features = false, features = ["font-kit", "runtime_shaders", "x11", "wayland", "test-support"] }
 

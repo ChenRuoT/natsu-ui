@@ -25,6 +25,23 @@ const DAYLIGHT: [[f32; 9]; 5] = [
     [238., 204., 238., 214., 146., 218., 188., 102., 196.],
     [250., 208., 220., 244., 154., 184., 230., 108., 150.],
 ];
+/// Every colour a cell can reach, for checking what lies on top.
+#[cfg(test)]
+pub(crate) fn pigments(night: bool) -> Vec<gpui::Hsla> {
+    (if night { &PIGMENTS } else { &DAYLIGHT })
+        .iter()
+        .flat_map(|row| row.chunks(3))
+        .map(|c| {
+            gpui::Rgba {
+                r: c[0] / 255.,
+                g: c[1] / 255.,
+                b: c[2] / 255.,
+                a: 1.,
+            }
+            .into()
+        })
+        .collect()
+}
 const MAX_HUE: f32 = (PIGMENTS.len() - 1) as f32;
 const HUES: usize = (PIGMENTS.len() - 1) * HUE_STEPS + 1;
 

@@ -1,4 +1,4 @@
-use super::{Gallery, PAGES};
+use super::{Gallery, PAGES, Page};
 use gpui::{
     Entity, KeyUpEvent, Keystroke, MouseButton, PlatformInput, TestAppContext,
     VisualTestContext as V, point, px,
@@ -37,9 +37,9 @@ fn key(v: &mut V, k: &str) {
 #[gpui::test]
 fn navigate_and_localize(cx: &mut TestAppContext) {
     let (ui, v) = open(cx);
-    for (i, (cn, _, _)) in PAGES.iter().enumerate() {
+    for (page, cn, _, _) in &PAGES {
         click(v, cn);
-        assert_eq!(ui.read_with(v, |s, _| s.page), i);
+        assert_eq!(ui.read_with(v, |s, _| s.page), *page);
     }
     click(v, "深色");
     click(v, "青瓷");
@@ -48,9 +48,9 @@ fn navigate_and_localize(cx: &mut TestAppContext) {
         assert_eq!(cx.theme().accent, Accent::Celadon);
     });
     click(v, "English");
-    for (i, (_, en, _)) in PAGES.iter().enumerate().rev() {
+    for (page, _, en, _) in PAGES.iter().rev() {
         click(v, en);
-        assert_eq!(ui.read_with(v, |s, _| s.page), i);
+        assert_eq!(ui.read_with(v, |s, _| s.page), *page);
     }
     click(v, "Reset examples");
     v.update(|_, cx| {
@@ -127,7 +127,7 @@ fn menus_close_and_restore_focus(cx: &mut TestAppContext) {
     key(v, "a");
     key(v, "r");
     assert!(v.debug_bounds("StarFilled").is_some() && v.debug_bounds("Clock").is_none());
-    key(v, "end");
+    key(v, "down");
     key(v, "enter");
     assert_eq!(ui.read_with(v, |s, _| s.picked), natsu_ui::IconName::Star);
     click(v, "快速设置");
@@ -137,7 +137,7 @@ fn menus_close_and_restore_focus(cx: &mut TestAppContext) {
     key(v, "space");
     assert!(ui.read_with(v, |s, _| s.pop.is_some()));
     click(v, "组件总览");
-    assert!(ui.read_with(v, |s, _| s.pop.is_none() && s.page == 5));
+    assert!(ui.read_with(v, |s, _| s.pop.is_none() && s.page == Page::Overlays));
 }
 #[gpui::test]
 fn dialog_traps_and_restores(cx: &mut TestAppContext) {
@@ -201,6 +201,22 @@ fn drag_glass_and_change_frost_independently(cx: &mut TestAppContext) {
         assert_eq!(
             ui.read_with(v, |s, _| (s.frost, s.offset.x)),
             (1., px(-12.))
+        );
+    }
+}
+
+#[gpui::test]
+fn a_small_window_shows_the_chosen_entry(cx: &mut TestAppContext) {
+    let (ui, v) = open(cx);
+    v.simulate_resize(gpui::size(px(810.), px(565.)));
+    for (page, name) in [(Page::Lab, "光影实验室"), (Page::Overview, "组件总览")] {
+        ui.update(v, |s, cx| s.activate(page, cx));
+        paint(v);
+        let entry = v.debug_bounds(name).unwrap();
+        let below = v.debug_bounds("整窗玻璃").unwrap();
+        assert!(
+            entry.top() > px(40.) && entry.bottom() < below.top(),
+            "{name}"
         );
     }
 }

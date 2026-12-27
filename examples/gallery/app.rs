@@ -1,15 +1,35 @@
 use super::*;
 use natsu_ui::IconName as I;
 
-pub const PAGES: [(&str, &str, I); 8] = [
-    ("组件总览", "Overview", I::Dashboard),
-    ("按钮与操作", "Actions", I::Play),
-    ("选择与调节", "Selection", I::Sliders),
-    ("布局与表单", "Layout & fields", I::Window),
-    ("状态与反馈", "Feedback", I::Activity),
-    ("浮层与菜单", "Overlays", I::Package),
-    ("图标库", "Icon library", I::Star),
-    ("光影实验室", "Glass lab", I::Palette),
+/// The order of the navigation, and of the captured frames.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Page {
+    Overview,
+    Actions,
+    Text,
+    Selection,
+    Time,
+    Layout,
+    Navigation,
+    Data,
+    Feedback,
+    Overlays,
+    Icons,
+    Lab,
+}
+pub const PAGES: [(Page, &str, &str, I); 12] = [
+    (Page::Overview, "组件总览", "Overview", I::Dashboard),
+    (Page::Actions, "按钮与操作", "Actions", I::Play),
+    (Page::Text, "文本与输入", "Text & input", I::Edit),
+    (Page::Selection, "选择与调节", "Selection", I::Sliders),
+    (Page::Time, "日期与时间", "Date & time", I::Calendar),
+    (Page::Layout, "布局与表单", "Layout & fields", I::Window),
+    (Page::Navigation, "导航", "Navigation", I::Branch),
+    (Page::Data, "列表与数据", "Lists & data", I::List),
+    (Page::Feedback, "状态与反馈", "Feedback", I::Activity),
+    (Page::Overlays, "浮层与菜单", "Overlays", I::Package),
+    (Page::Icons, "图标库", "Icon library", I::Star),
+    (Page::Lab, "光影实验室", "Glass lab", I::Palette),
 ];
 pub const COLORS: [(&str, &str); 11] = [
     ("冰川蓝", "Glacier"),
@@ -27,7 +47,7 @@ pub const COLORS: [(&str, &str); 11] = [
 
 pub struct Gallery {
     pub focus: FocusHandle,
-    pub page: usize,
+    pub page: Page,
     pub en: bool,
     pub material: Material,
     pub frost: f32,
@@ -52,7 +72,12 @@ pub struct Gallery {
     pub epoch: u64,
     pub offset: Point<Pixels>,
     pub grab: Option<Point<Pixels>>,
+    pub today: Date,
+    pub demo: Demo,
+    pub toasts: Vec<ToastId>,
     family: SharedString,
+    side: ScrollHandle,
+    seek: bool,
 }
 impl Gallery {
     pub fn new(w: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -60,7 +85,7 @@ impl Gallery {
         w.focus(&focus, cx);
         Self {
             focus,
-            page: 0,
+            page: Page::Overview,
             en: false,
             material: Material::Liquid.resolve(),
             frost: 0.55,
@@ -85,7 +110,12 @@ impl Gallery {
             epoch: 0,
             offset: Point::default(),
             grab: None,
+            today: today(),
+            demo: Demo::default(),
+            toasts: vec![],
             family: family(cx),
+            side: ScrollHandle::new(),
+            seek: false,
         }
     }
     pub fn s(&self, cn: &'static str, en: &'static str) -> &'static str {
@@ -95,12 +125,15 @@ impl Gallery {
         let (cn, en) = COLORS[a as usize];
         self.s(cn, en)
     }
-    pub fn activate(&mut self, i: usize, cx: &mut Context<Self>) {
-        self.page = i;
+    pub fn activate(&mut self, page: Page, cx: &mut Context<Self>) {
+        self.page = page;
+        self.seek = true;
         self.offset = Point::default();
         self.grab = None;
         self.pop = None;
         self.dialog = false;
+        self.demo.palette = false;
+        self.demo.drawer = false;
         self.message = None;
         cx.notify()
     }
@@ -124,6 +157,7 @@ impl Gallery {
         self.frost = 0.55;
         self.pause = false;
         self.picked = I::Palette;
+        self.demo = Demo::default();
         self.pop = None;
         self.dialog = false;
         self.message = None;
@@ -180,17 +214,37 @@ impl Gallery {
         .detach();
     }
 
-    fn sidebar(&self, compact: bool, cx: &mut Context<Self>) -> Div {
+    fn preference(
+        &self,
+        id: &'static str,
+        label: &'static str,
+        switch: impl FnOnce(Switch) -> Switch,
+        on: bool,
+    ) -> Div {
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .child(div().text_size(CONTROL).child(label))
+            .child(switch(Switch::new(id, label, on)))
+    }
+    fn sidebar(&mut self, compact: bool, cx: &mut Context<Self>) -> Div {
         let t = cx.theme();
         let mut nav = div()
-            .w_full()
-            .flex_none()
-            .h_full()
+            .id("side-scroll")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .track_scroll(&self.side)
             .flex()
             .flex_col()
+            .px(px(8.));
+        let mut rows = 0;
+        let head = div()
+            .flex_none()
             .px(px(8.))
             .pt(px(14.))
-            .pb(px(12.))
+            .pb(px(if compact { 8. } else { 14. }))
             .child(
                 div()
                     .flex()
@@ -205,11 +259,10 @@ impl Gallery {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child("Natsu UI"),
                     ),
-            )
-            .child(div().h(px(if compact { 8. } else { 16. })));
-        for (i, (cn, en, icon)) in PAGES.iter().copied().enumerate() {
-            if !compact && (i == 1 || i == 7) {
-                let text = if i == 1 {
+            );
+        for (i, (page, cn, en, icon)) in PAGES.into_iter().enumerate() {
+            if !compact && matches!(page, Page::Actions | Page::Lab) {
+                let text = if page == Page::Actions {
                     self.s("控件", "Components")
                 } else {
                     self.s("材质", "Material")
@@ -217,85 +270,98 @@ impl Gallery {
                 nav = nav.child(
                     div()
                         .pl(px(10.))
-                        .mt(px(16.))
-                        .mb(px(6.))
+                        .mt(px(14.))
+                        .mb(px(5.))
                         .child(SectionLabel::new(text)),
                 );
+                rows += 1;
             }
+            // A small window does not hold every entry.
+            if self.page == page && std::mem::take(&mut self.seek) {
+                self.side.scroll_to_item(rows);
+            }
+            rows += 1;
             nav = nav.child(
-                div().mb(px(if compact { 0. } else { 2. })).child(
+                div().child(
                     NavItem::new(("nav", i), self.s(cn, en), icon)
-                        .selected(self.page == i)
-                        .on_click(cx.listener(move |s, _, _, cx| s.activate(i, cx))),
+                        .selected(self.page == page)
+                        .on_click(cx.listener(move |s, _, _, cx| s.activate(page, cx))),
                 ),
             );
         }
         let lang = self.s("English", "简体中文");
-        nav.child(div().flex_1()).child(
-            div()
-                .px(px(10.))
-                .flex()
-                .flex_col()
-                .gap(px(4.))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .child(
-                            div()
-                                .text_size(CONTROL)
-                                .child(self.s("减少动效", "Still mode")),
-                        )
-                        .child(
-                            Switch::new(
-                                "motion",
-                                self.s("减少动效", "Reduce motion"),
-                                cx.reduce_motion(),
-                            )
-                            .on_change(cx.listener(
-                                |_, v: &bool, _, cx| {
-                                    cx.set_reduce_motion(*v);
+        let solid = self.material == Material::Solid;
+        let foot = div()
+            .flex_none()
+            .px(px(18.))
+            .pt(px(10.))
+            .pb(px(12.))
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .child(self.preference(
+                "reach",
+                self.s("整窗玻璃", "Glass everywhere"),
+                |v| {
+                    v.on_change(|on: &bool, _, cx| {
+                        if *on { Reach::Window } else { Reach::Sidebar }.install(cx)
+                    })
+                    .when(solid, |v| {
+                        v.disabled(self.s("实色材质没有玻璃", "Solid surfaces have no glass"))
+                    })
+                },
+                Reach::effective(cx) == Reach::Window,
+            ))
+            .child(self.preference(
+                "motion",
+                self.s("减少动效", "Reduce motion"),
+                |v| v.on_change(|on: &bool, _, cx| cx.set_reduce_motion(*on)),
+                cx.reduce_motion(),
+            ))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        // Its label, not its hover shape, meets the column edge.
+                        div()
+                            .ml(px(-14.))
+                            .child(Button::new("lang", lang).ghost().on_click(cx.listener(
+                                |s, _, _, cx| {
+                                    s.en = !s.en;
                                     cx.notify()
                                 },
-                            )),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .child(
-                            // Its label, not its hover shape, meets the column edge.
-                            div()
-                                .ml(px(-14.))
-                                .child(Button::new("lang", lang).ghost().on_click(cx.listener(
-                                    |s, _, _, cx| {
-                                        s.en = !s.en;
-                                        cx.notify()
-                                    },
-                                ))),
-                        )
-                        .child(
-                            div()
-                                .text_size(CAPTION)
-                                .text_color(t.secondary)
-                                .child(concat!("v", env!("CARGO_PKG_VERSION"))),
-                        ),
-                ),
-        )
+                            ))),
+                    )
+                    .child(
+                        div()
+                            .text_size(CAPTION)
+                            .text_color(t.secondary)
+                            .child(concat!("v", env!("CARGO_PKG_VERSION"))),
+                    ),
+            );
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(head)
+            .child(nav)
+            .child(foot)
     }
     fn header(&self, w: &Window, cx: &mut Context<Self>) -> Div {
         let t = cx.theme();
-        let (cn, en, _) = PAGES[self.page];
+        let (_, cn, en, _) = PAGES[self.page as usize];
+        let whole = Reach::effective(cx) == Reach::Window;
         div()
             .relative()
             .flex()
             .flex_none()
             .items_center()
             .justify_between()
-            .h(px(60.))
+            // A sheet starts 8 px lower. The title stays where it is.
+            .h(px(if whole { 44. } else { 60. }))
+            .mb(px(if whole { 8. } else { 0. }))
             .pr(px(if cfg!(windows) { 132. } else { 14. }))
             .child(
                 div()
@@ -332,7 +398,9 @@ impl Gallery {
                         }),
                     ),
             )
-            .when(cfg!(windows), |v| v.child(self.caption(w, t)))
+            .when(cfg!(windows), |v| {
+                v.child(self.caption(w, t).top(px(if whole { 7. } else { 15. })))
+            })
     }
     /// Windows hit-tests these as the system buttons, Snap Layouts included.
     fn caption(&self, w: &Window, t: Theme) -> Div {
@@ -362,7 +430,6 @@ impl Gallery {
         let full = w.is_maximized();
         div()
             .absolute()
-            .top(px(15.))
             .right(px(0.))
             .flex()
             .occlude()
@@ -395,6 +462,13 @@ impl Gallery {
     }
 }
 
+/// The host's calendar. The library never asks what day it is.
+fn today() -> Date {
+    use chrono::Datelike;
+    let now = chrono::Local::now();
+    Date::new(now.year(), now.month() as u8, now.day() as u8).unwrap()
+}
+
 /// The first installed face with real weights. Microsoft YaHei only has a bold.
 fn family(cx: &App) -> SharedString {
     let names = cx.text_system().all_font_names();
@@ -413,9 +487,10 @@ impl Render for Gallery {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.theme();
         let compact = w.viewport_size().height < px(580.);
-        if matches!(self.page, 0 | 7) {
+        if matches!(self.page, Page::Overview | Page::Lab) {
             self.move_panel(self.offset, w);
         }
+        let whole = Reach::effective(cx) == Reach::Window;
         let body = div()
             .flex_1()
             .min_w_0()
@@ -423,39 +498,71 @@ impl Render for Gallery {
             .flex()
             .flex_col()
             .pl(px(20.))
-            .pr(px(8.))
+            .pr(px(if whole { 0. } else { 8. }))
             .child(self.header(w, cx))
             .child(
                 div().min_h_0().flex_1().child(
-                    ScrollArea::new(("page", self.page), self.s("陈列内容", "Gallery content"))
-                        .child(self.content(cx).pb(px(20.))),
+                    ScrollArea::new(
+                        ("page", self.page as usize),
+                        self.s("陈列内容", "Gallery content"),
+                    )
+                    .child(self.content(cx).pb(px(20.))),
                 ),
             );
-        let side = div()
-            .w(px(188.))
-            .h_full()
-            .flex_none()
-            .p(px(8.))
-            .pr_0()
-            .child(
+        let side = self.sidebar(compact, cx);
+        // Either the navigation floats as its own piece of glass, or one sheet
+        // carries navigation and content together.
+        let frame = if whole {
+            div().relative().size_full().p(px(8.)).child(
                 Panel::new(self.material)
-                    .expanded()
+                    .sheet()
                     .frost(0.40 + 0.5 * self.frost)
                     .child(
                         div()
-                            .id("side-scroll")
                             .size_full()
-                            .overflow_y_scroll()
-                            .child(
-                                div()
-                                    .w_full()
-                                    .h_full()
-                                    .min_h(px(424.))
-                                    .child(self.sidebar(compact, cx)),
-                            ),
+                            .flex()
+                            .child(div().w(px(180.)).flex_none().h_full().child(side))
+                            .child(div().w(px(1.)).my(px(16.)).flex_none().bg(t.stroke))
+                            .child(body),
                     ),
-            );
+            )
+        } else {
+            div()
+                .relative()
+                .size_full()
+                .flex()
+                .child(
+                    div()
+                        .w(px(188.))
+                        .h_full()
+                        .flex_none()
+                        .p(px(8.))
+                        .pr_0()
+                        .child(
+                            Panel::new(self.material)
+                                .expanded()
+                                .frost(0.40 + 0.5 * self.frost)
+                                .child(side),
+                        ),
+                )
+                .child(body)
+        };
+        let garden = HydrangeaGarden::new("garden")
+            .paused(self.pause)
+            .activity(if self.loading || self.dialog || self.pop.is_some() {
+                0.6
+            } else {
+                0.
+            })
+            .strength(0.9);
         let mut view = focus_scope(&self.focus, false)
+            .on_key_down(cx.listener(|s, e: &KeyDownEvent, _, cx| {
+                if e.keystroke.modifiers.control && e.keystroke.key == "k" {
+                    s.demo.palette = !s.demo.palette;
+                    cx.stop_propagation();
+                    cx.notify()
+                }
+            }))
             .size_full()
             .relative()
             .overflow_hidden()
@@ -464,30 +571,20 @@ impl Render for Gallery {
             .text_color(t.text)
             .bg(t.canvas)
             .child(
-                // The window's light sits behind the navigation and fades out
-                // before the first line of text.
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .bottom_0()
-                    .w(px(212.))
-                    .child(
-                        HydrangeaGarden::new("garden")
-                            .paused(self.pause)
-                            .feather(Edges {
-                                right: px(44.),
-                                ..Default::default()
-                            })
-                            .activity(if self.loading || self.dialog || self.pop.is_some() {
-                                0.6
-                            } else {
-                                0.
-                            })
-                            .strength(0.9),
-                    ),
+                // Behind the navigation alone, the light fades out before the
+                // first line of text. Under a sheet it fills the window.
+                div().absolute().top_0().left_0().bottom_0().map(|v| {
+                    if whole {
+                        v.right_0().child(garden)
+                    } else {
+                        v.w(px(212.)).child(garden.feather(Edges {
+                            right: px(44.),
+                            ..Default::default()
+                        }))
+                    }
+                }),
             )
-            .child(div().relative().size_full().flex().child(side).child(body));
+            .child(frame);
         if self.dialog {
             view = view.child(
                 Dialog::new(
@@ -536,7 +633,12 @@ impl Render for Gallery {
                 .done(self.s("完成", "Done")),
             );
         }
-        view
+        view.when(self.demo.palette, |v| v.child(self.palette(cx)))
+            .when(self.demo.drawer, |v| v.child(self.drawer(cx)))
+            .child(Toaster::new(
+                self.s("消息", "Messages"),
+                self.s("收起消息", "Dismiss"),
+            ))
     }
 }
 fn logo() -> impl IntoElement {

@@ -2,49 +2,94 @@
 use gpui::{prelude::*, *};
 use natsu_ui::*;
 mod app;
+mod browse;
+mod floating;
+mod forms;
 mod pages;
 #[cfg(test)]
 mod tests;
-use app::{Gallery, PAGES};
+use app::{Gallery, PAGES, Page};
+use forms::Demo;
 
 fn change_zoom(w: &mut Window, cx: &mut App, level: f32) {
     w.set_content_zoom(level, cx)
 }
 
-/// Frames after the pages: two overlays, English, light frost, an open menu,
-/// a held slider, then the other two materials.
-const FRAMES: usize = PAGES.len() + 8;
+/// Captured after the pages: overlays, English, light frost, something open or
+/// held, the other materials, and glass across the window.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum S {
+    Dialog,
+    Popover,
+    English,
+    LightFrost,
+    Menu,
+    HeldSlider,
+    Frosted,
+    Solid,
+    WholeOverview,
+    WholeData,
+    Palette,
+    Drawer,
+    Toasts,
+    DateField,
+}
+const SCENES: [(S, Page); 14] = [
+    (S::Dialog, Page::Overlays),
+    (S::Popover, Page::Overlays),
+    (S::English, Page::Overview),
+    (S::LightFrost, Page::Lab),
+    (S::Menu, Page::Overlays),
+    (S::HeldSlider, Page::Selection),
+    (S::Frosted, Page::Lab),
+    (S::Solid, Page::Lab),
+    (S::WholeOverview, Page::Overview),
+    (S::WholeData, Page::Data),
+    (S::Palette, Page::Overlays),
+    (S::Drawer, Page::Overlays),
+    (S::Toasts, Page::Feedback),
+    (S::DateField, Page::Time),
+];
+const FRAMES: usize = PAGES.len() + SCENES.len();
 
-fn stage(s: &mut Gallery, frame: usize, cx: &mut Context<Gallery>) {
-    s.activate(
-        match frame {
-            8 | 9 | 12 => 5,
-            10 => 0,
-            13 => 2,
-            11 | 14 | 15 => 7,
-            page => page,
-        },
-        cx,
-    );
-    s.en = frame == 10;
-    s.frost = if matches!(frame, 11 | 14 | 15) {
-        0.18
-    } else {
-        0.55
-    };
-    s.material = match frame {
-        14 => Material::Frosted,
-        15 => Material::Solid,
+fn stage(s: &mut Gallery, frame: usize, w: &mut Window, cx: &mut Context<Gallery>) {
+    let scene = frame.checked_sub(PAGES.len()).map(|i| SCENES[i]);
+    s.activate(scene.map_or_else(|| PAGES[frame].0, |v| v.1), cx);
+    let scene = scene.map(|v| v.0);
+    s.demo = Demo::default();
+    s.today = Date::new(2026, 7, 15).unwrap();
+    s.en = scene == Some(S::English);
+    let lab = matches!(scene, Some(S::LightFrost | S::Frosted | S::Solid));
+    s.frost = if lab { 0.18 } else { 0.55 };
+    s.material = match scene {
+        Some(S::Frosted) => Material::Frosted,
+        Some(S::Solid) => Material::Solid,
         _ => Material::Liquid,
     }
     .resolve();
     s.material.install(cx);
-    if matches!(frame, 11 | 14 | 15) {
+    if matches!(scene, Some(S::WholeOverview | S::WholeData)) {
+        Reach::Window
+    } else {
+        Reach::Sidebar
+    }
+    .install(cx);
+    if lab {
         s.offset = point(px(-143.), px(36.))
     }
-    s.dialog = frame == 8;
-    if frame == 9 {
+    s.dialog = scene == Some(S::Dialog);
+    s.demo.palette = scene == Some(S::Palette);
+    s.demo.drawer = scene == Some(S::Drawer);
+    if scene == Some(S::Popover) {
         s.pop = Some(point(px(300.), px(280.)))
+    }
+    for id in s.toasts.drain(..) {
+        id.dismiss(cx)
+    }
+    if scene == Some(S::Toasts) {
+        s.say(0, w, cx);
+        s.say(1, w, cx);
+        s.say(3, w, cx);
     }
 }
 
@@ -87,7 +132,7 @@ fn main() {
     let mut args = std::env::args_os().skip(1);
     let capture = (args.next().as_deref() == Some(std::ffi::OsStr::new("--capture")))
         .then(|| std::path::PathBuf::from(args.next().unwrap_or_else(|| "proof".into())));
-    // Optional: one group (light, dark, compact), then comma-separated frames.
+    // Optional: one group (light, dark, lower, lower-dark, compact), then comma-separated frames.
     // Separate groups can run side by side.
     let group = args.next().map(|a| a.to_string_lossy().into_owned());
     let frames: Option<Vec<usize>> = args.next().map(|a| {
@@ -96,6 +141,7 @@ fn main() {
             .filter_map(|n| n.parse().ok())
             .collect()
     });
+    let compact = group.as_deref() == Some("compact");
     let wants = move |label: &str, i: usize| {
         group.as_deref().is_none_or(|g| g == label)
             && frames.as_ref().is_none_or(|list| list.contains(&i))
@@ -118,7 +164,12 @@ fn main() {
             if capture.is_some() {
                 cx.set_reduce_motion(true);
             }
-            let mut dims = size(px(1010.), px(646.));
+            // The garden remembers the sizes it had. Start with the final one.
+            let mut dims = if compact {
+                size(px(810.), px(565.))
+            } else {
+                size(px(1010.), px(646.))
+            };
             if capture.is_none()
                 && let Some(display) = cx.primary_display()
             {
@@ -163,7 +214,7 @@ fn main() {
                         .timer(std::time::Duration::from_millis(40))
                         .await;
                     if raw
-                        .update(cx, |_, w, _| w.viewport_size().width >= px(900.))
+                        .update(cx, |_, w, _| w.viewport_size().width >= dims.width * 0.9)
                         .unwrap()
                     {
                         break;
@@ -172,21 +223,29 @@ fn main() {
                 for (mode, label) in [(Mode::Light, "light"), (Mode::Dark, "dark")] {
                     cx.update(|cx| Theme::glacier(mode).install(cx));
                     for i in (0..FRAMES).filter(|i| wants(label, *i)) {
-                        h.update(cx, |s, _, cx| stage(s, i, cx)).unwrap();
+                        h.update(cx, |s, w, cx| stage(s, i, w, cx)).unwrap();
                         let image = raw
                             .update(cx, |_, w, cx| {
                                 // Keep the real pointer out of the picture.
                                 let away = point(px(-90.), px(-90.));
                                 pointer(w, cx, away, false, false);
                                 w.draw(cx).clear(cx);
-                                match i {
-                                    12 => pointer(w, cx, point(px(924.), px(195.)), true, true),
-                                    13 => pointer(w, cx, point(px(841.), px(248.)), true, false),
+                                let scene = i.checked_sub(PAGES.len()).map(|i| SCENES[i].0);
+                                match scene {
+                                    Some(S::Menu) => {
+                                        pointer(w, cx, point(px(924.), px(195.)), true, true)
+                                    }
+                                    Some(S::HeldSlider) => {
+                                        pointer(w, cx, point(px(841.), px(248.)), true, false)
+                                    }
+                                    Some(S::DateField) => {
+                                        pointer(w, cx, point(px(894.), px(325.)), true, true)
+                                    }
                                     _ => {}
                                 }
                                 w.draw(cx).clear(cx);
                                 let image = w.render_to_image().unwrap();
-                                if i == 13 {
+                                if scene == Some(S::HeldSlider) {
                                     pointer(w, cx, point(px(841.), px(248.)), false, true);
                                 }
                                 image
@@ -198,17 +257,45 @@ fn main() {
                             .unwrap();
                     }
                 }
+                // The rest of the pages that do not fit.
+                for (mode, label) in [(Mode::Light, "lower"), (Mode::Dark, "lower-dark")] {
+                    cx.update(|cx| Theme::glacier(mode).install(cx));
+                    for i in (0..PAGES.len()).filter(|i| wants(label, *i)) {
+                        h.update(cx, |s, w, cx| stage(s, i, w, cx)).unwrap();
+                        let image = raw
+                            .update(cx, |_, w, cx| {
+                                w.draw(cx).clear(cx);
+                                let wheel = ScrollWheelEvent {
+                                    position: point(px(600.), px(90.)),
+                                    delta: ScrollDelta::Pixels(point(px(0.), px(-9999.))),
+                                    ..Default::default()
+                                };
+                                w.dispatch_event(PlatformInput::ScrollWheel(wheel), cx);
+                                pointer(w, cx, point(px(-90.), px(-90.)), false, false);
+                                w.draw(cx).clear(cx);
+                                w.render_to_image().unwrap()
+                            })
+                            .unwrap();
+                        image.save(dir.join(format!("{label}-{i}.png"))).unwrap();
+                    }
+                }
                 // Asked for by name only: timing makes these differ on every run.
                 if wants("motion", 0) && !wants("light", 0) {
                     cx.update(|cx| {
                         cx.set_reduce_motion(false);
                         Theme::glacier(Mode::Light).install(cx)
                     });
-                    for (name, frame, at) in [
-                        ("segment", 2, point(px(944.), px(129.))),
-                        ("menu", 5, point(px(924.), px(195.))),
+                    for (name, page, at) in [
+                        ("segment", Page::Selection, point(px(944.), px(129.))),
+                        ("drawer", Page::Overlays, point(px(404.), px(522.))),
+                        ("menu", Page::Overlays, point(px(924.), px(195.))),
+                        ("toast", Page::Feedback, point(px(345.), px(488.))),
+                        ("fold", Page::Layout, point(px(398.), px(561.))),
+                        ("bar", Page::Navigation, point(px(634.), px(125.))),
+                        ("wheel", Page::Time, point(px(753.), px(156.))),
                     ] {
-                        h.update(cx, |s, _, cx| stage(s, frame, cx)).unwrap();
+                        h.update(cx, |s, w, cx| stage(s, page as usize, w, cx))
+                            .unwrap();
                         // Encoding is slower than the motion. Collect first.
                         let mut film = vec![];
                         for step in 0..10 {
@@ -228,7 +315,7 @@ fn main() {
                         }
                     }
                 }
-                if ![0, 2, 5, 7].iter().any(|i| wants("compact", *i)) {
+                if !(0..PAGES.len()).any(|i| wants("compact", i)) {
                     cx.update(|cx| cx.quit());
                     return;
                 }
@@ -245,9 +332,9 @@ fn main() {
                         break;
                     }
                 }
-                for i in [0, 2, 5, 7].into_iter().filter(|i| wants("compact", *i)) {
+                for i in (0..PAGES.len()).filter(|i| wants("compact", *i)) {
                     h.update(cx, |s, w, cx| {
-                        s.activate(i, cx);
+                        s.activate(PAGES[i].0, cx);
                         s.en = true;
                         s.frost = 0.55;
                         s.zoom = 1.15;

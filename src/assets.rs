@@ -39,9 +39,31 @@ pub enum IconName {
     Square,
     StarFilled,
     Star,
+    Copy,
+    Calendar,
+    Settings,
+    Bell,
+    Link,
+    Command,
+    Hidden,
+    Download,
+    Forward,
+    Sort,
+    Attach,
+    Sun,
+    User,
+    Branch,
+    Terminal,
+    Globe,
+    External,
+    Undo,
+    Sparkles,
+    Upload,
+    List,
+    FolderOpen,
 }
 impl IconName {
-    pub const ALL: [Self; 35] = [
+    pub const ALL: [Self; 57] = [
         Self::Add,
         Self::Minus,
         Self::Alert,
@@ -77,6 +99,28 @@ impl IconName {
         Self::Square,
         Self::StarFilled,
         Self::Star,
+        Self::Copy,
+        Self::Calendar,
+        Self::Settings,
+        Self::Bell,
+        Self::Link,
+        Self::Command,
+        Self::Hidden,
+        Self::Download,
+        Self::Forward,
+        Self::Sort,
+        Self::Attach,
+        Self::Sun,
+        Self::User,
+        Self::Branch,
+        Self::Terminal,
+        Self::Globe,
+        Self::External,
+        Self::Undo,
+        Self::Sparkles,
+        Self::Upload,
+        Self::List,
+        Self::FolderOpen,
     ];
     pub fn path(self) -> &'static str {
         match self {
@@ -115,6 +159,28 @@ impl IconName {
             Self::Square => "natsu-ui/square.svg",
             Self::StarFilled => "natsu-ui/star-filled.svg",
             Self::Star => "natsu-ui/star.svg",
+            Self::Copy => "natsu-ui/copy-01.svg",
+            Self::Calendar => "natsu-ui/calendar-03.svg",
+            Self::Settings => "natsu-ui/settings-01.svg",
+            Self::Bell => "natsu-ui/notification-03.svg",
+            Self::Link => "natsu-ui/link-01.svg",
+            Self::Command => "natsu-ui/command.svg",
+            Self::Hidden => "natsu-ui/view-off-slash.svg",
+            Self::Download => "natsu-ui/download-04.svg",
+            Self::Forward => "natsu-ui/arrow-right-02.svg",
+            Self::Sort => "natsu-ui/sorting-05.svg",
+            Self::Attach => "natsu-ui/attachment-01.svg",
+            Self::Sun => "natsu-ui/sun-03.svg",
+            Self::User => "natsu-ui/account-user.svg",
+            Self::Branch => "natsu-ui/git-branch.svg",
+            Self::Terminal => "natsu-ui/terminal.svg",
+            Self::Globe => "natsu-ui/globe.svg",
+            Self::External => "natsu-ui/external-link.svg",
+            Self::Undo => "natsu-ui/undo.svg",
+            Self::Sparkles => "natsu-ui/sparkles.svg",
+            Self::Upload => "natsu-ui/cloud-upload.svg",
+            Self::List => "natsu-ui/list-bullet.svg",
+            Self::FolderOpen => "natsu-ui/folder-open.svg",
         }
     }
 }
@@ -160,6 +226,28 @@ impl AssetSource for Assets {
             "natsu-ui/square.svg" => include_bytes!("../assets/icons/square.svg"),
             "natsu-ui/star-filled.svg" => include_bytes!("../assets/icons/star-filled.svg"),
             "natsu-ui/star.svg" => include_bytes!("../assets/icons/star.svg"),
+            "natsu-ui/copy-01.svg" => include_bytes!("../assets/icons/copy-01.svg"),
+            "natsu-ui/calendar-03.svg" => include_bytes!("../assets/icons/calendar-03.svg"),
+            "natsu-ui/settings-01.svg" => include_bytes!("../assets/icons/settings-01.svg"),
+            "natsu-ui/notification-03.svg" => include_bytes!("../assets/icons/notification-03.svg"),
+            "natsu-ui/link-01.svg" => include_bytes!("../assets/icons/link-01.svg"),
+            "natsu-ui/command.svg" => include_bytes!("../assets/icons/command.svg"),
+            "natsu-ui/view-off-slash.svg" => include_bytes!("../assets/icons/view-off-slash.svg"),
+            "natsu-ui/download-04.svg" => include_bytes!("../assets/icons/download-04.svg"),
+            "natsu-ui/arrow-right-02.svg" => include_bytes!("../assets/icons/arrow-right-02.svg"),
+            "natsu-ui/sorting-05.svg" => include_bytes!("../assets/icons/sorting-05.svg"),
+            "natsu-ui/attachment-01.svg" => include_bytes!("../assets/icons/attachment-01.svg"),
+            "natsu-ui/sun-03.svg" => include_bytes!("../assets/icons/sun-03.svg"),
+            "natsu-ui/account-user.svg" => include_bytes!("../assets/icons/account-user.svg"),
+            "natsu-ui/git-branch.svg" => include_bytes!("../assets/icons/git-branch.svg"),
+            "natsu-ui/terminal.svg" => include_bytes!("../assets/icons/terminal.svg"),
+            "natsu-ui/globe.svg" => include_bytes!("../assets/icons/globe.svg"),
+            "natsu-ui/external-link.svg" => include_bytes!("../assets/icons/external-link.svg"),
+            "natsu-ui/undo.svg" => include_bytes!("../assets/icons/undo.svg"),
+            "natsu-ui/sparkles.svg" => include_bytes!("../assets/icons/sparkles.svg"),
+            "natsu-ui/cloud-upload.svg" => include_bytes!("../assets/icons/cloud-upload.svg"),
+            "natsu-ui/list-bullet.svg" => include_bytes!("../assets/icons/list-bullet.svg"),
+            "natsu-ui/folder-open.svg" => include_bytes!("../assets/icons/folder-open.svg"),
             _ => return Ok(None),
         };
         Ok(Some(Cow::Borrowed(bytes)))
@@ -179,7 +267,7 @@ pub struct Icon {
     path: SharedString,
     tint: Option<Hsla>,
     size: f32,
-    turned: bool,
+    turn: f32,
 }
 impl Icon {
     pub fn new(name: IconName) -> Self {
@@ -190,7 +278,7 @@ impl Icon {
             path: path.into(),
             tint: None,
             size: 16.,
-            turned: false,
+            turn: 0.,
         }
     }
     pub fn small(mut self) -> Self {
@@ -201,12 +289,12 @@ impl Icon {
         self.size = 21.;
         self
     }
-    /// A quarter turn back, e.g. a down chevron that points into a submenu.
-    pub(crate) fn turned(mut self) -> Self {
-        self.turned = true;
+    /// Rotate by quarter turns, clockwise. A down chevron points right at -1.
+    pub fn turn(mut self, quarters: f32) -> Self {
+        self.turn = quarters;
         self
     }
-    pub(crate) fn ink(mut self, ink: Hsla) -> Self {
+    pub fn ink(mut self, ink: Hsla) -> Self {
         self.tint = Some(ink);
         self
     }
@@ -217,9 +305,9 @@ impl RenderOnce for Icon {
             .path(self.path)
             .flex_none()
             .size(px(self.size))
-            .when(self.turned, |icon| {
+            .when(self.turn != 0., |icon| {
                 icon.with_transformation(gpui::Transformation::rotate(gpui::radians(
-                    -std::f32::consts::FRAC_PI_2,
+                    self.turn * std::f32::consts::FRAC_PI_2,
                 )))
             })
             .text_color(self.tint.unwrap_or(cx.theme().text))

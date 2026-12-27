@@ -34,17 +34,25 @@ macro_rules! disable_group {
     };
 }
 /// Leaves at once and settles gently, without overshoot.
-fn ease(at: Instant, seconds: f32) -> f32 {
+pub(crate) fn ease(at: Instant, seconds: f32) -> f32 {
     let p = (at.elapsed().as_secs_f32() / seconds).min(1.);
     1. - (1. - p).powi(3)
 }
-struct Travel {
+pub(crate) struct Travel {
     start: f32,
-    target: f32,
+    pub target: f32,
     at: Instant,
 }
 impl Travel {
-    fn position(&mut self, target: f32, still: bool) -> f32 {
+    /// Resting at a position.
+    pub fn at(target: f32) -> Self {
+        Self {
+            start: target,
+            target,
+            at: Instant::now(),
+        }
+    }
+    pub fn position(&mut self, target: f32, still: bool) -> f32 {
         let x = self.start + (self.target - self.start) * ease(self.at, 0.22);
         if target != self.target || still {
             self.start = if still { target } else { x };
@@ -52,6 +60,81 @@ impl Travel {
             self.at = Instant::now();
         }
         if still { target } else { x }
+    }
+}
+
+/// A value on its way to `target`. It starts in place on the first render, and
+/// asks for frames only while it moves.
+pub(crate) fn glide(id: impl Into<ElementId>, target: f32, w: &mut Window, cx: &mut App) -> f32 {
+    let still = cx.reduce_motion();
+    let travel = w.use_keyed_state(id, cx, |_, _| Travel {
+        start: target,
+        target,
+        at: Instant::now(),
+    });
+    let at = travel.update(cx, |s, _| s.position(target, still));
+    if (at - target).abs() > 0.001 {
+        w.request_animation_frame();
+        at
+    } else {
+        target
+    }
+}
+/// From 0 to 1 after `value` changes. What is there at first has arrived.
+pub(crate) fn arrival(
+    id: impl Into<ElementId>,
+    value: usize,
+    seconds: f32,
+    w: &mut Window,
+    cx: &mut App,
+) -> f32 {
+    let still = cx.reduce_motion();
+    let state = w.use_keyed_state(id, cx, |_, _| (value, None::<Instant>));
+    let p = state.update(cx, |s, _| {
+        if s.0 != value {
+            *s = (value, (!still).then(Instant::now));
+        }
+        s.1.map_or(1., |at| ease(at, seconds))
+    });
+    if p < 1. {
+        w.request_animation_frame();
+    }
+    p
+}
+/// One focus handle per option. Only the selected one is a tab stop.
+pub(crate) fn roving(
+    id: &ElementId,
+    len: usize,
+    selected: usize,
+    w: &mut Window,
+    cx: &mut App,
+) -> Vec<gpui::FocusHandle> {
+    (0..len)
+        .map(|i| {
+            let id = (id.clone(), format!("segment-{i}"));
+            w.use_keyed_state(id, cx, |_, cx| cx.focus_handle())
+                .read(cx)
+                .clone()
+                .tab_index(0)
+                .tab_stop(i == selected)
+        })
+        .collect()
+}
+/// Where a key leads in a ring of options, skipping what is locked.
+pub(crate) fn turn_to(
+    key: &str,
+    from: usize,
+    len: usize,
+    locked: impl Fn(usize) -> bool,
+) -> Option<usize> {
+    let ahead = |by: usize| (1..=len).map(move |n| (from + by * n) % len);
+    match key {
+        _ if len == 0 => None,
+        "left" | "up" => ahead(len - 1).find(|i| !locked(*i)),
+        "right" | "down" => ahead(1).find(|i| !locked(*i)),
+        "home" => (0..len).find(|i| !locked(*i)),
+        "end" => (0..len).rfind(|i| !locked(*i)),
+        _ => None,
     }
 }
 
@@ -224,16 +307,19 @@ impl RenderOnce for Checkbox {
 
 /// Where the raised piece of a segmented control is, relative to the control.
 #[derive(Default)]
-struct Slide {
-    cells: Vec<Bounds<Pixels>>,
+pub(crate) struct Slide {
+    pub cells: Vec<Bounds<Pixels>>,
     selected: Option<usize>,
     from: Bounds<Pixels>,
     shown: Bounds<Pixels>,
     since: Option<Instant>,
+    /// The last frame in which it followed a pointer.
+    tick: Option<Instant>,
 }
 impl Slide {
     /// The piece to draw now, and whether it is still on its way.
-    fn step(&mut self, host: Bounds<Pixels>, to: usize, still: bool) -> (Bounds<Pixels>, bool) {
+    pub fn step(&mut self, host: Bounds<Pixels>, to: usize, still: bool) -> (Bounds<Pixels>, bool) {
+        self.tick = None;
         let mut target = self.cells.get(to).copied().unwrap_or_default();
         target.origin -= host.origin;
         if self.selected != Some(to) {
@@ -260,6 +346,62 @@ impl Slide {
         piece.origin += host.origin;
         (piece, p < 1.)
     }
+    /// The piece while it is held: it closes in on the pointer at `x`. The next
+    /// [`Self::step`] leaves from wherever it got to.
+    pub fn follow(
+        &mut self,
+        host: Bounds<Pixels>,
+        x: Pixels,
+        still: bool,
+    ) -> (Bounds<Pixels>, bool) {
+        let half = self.shown.size.width / 2.;
+        let edge = self
+            .cells
+            .first()
+            .map_or(px(0.), |c| c.left() - host.left());
+        let goal = (x - host.left()).clamp(edge + half, host.size.width - edge - half) - half;
+        let past = self
+            .tick
+            .replace(Instant::now())
+            .map_or(0.008, |at| at.elapsed().as_secs_f32());
+        let left = goal - self.shown.origin.x;
+        let near = still || left.abs() < px(0.3);
+        self.shown.origin.x += if near {
+            left
+        } else {
+            left * (1. - (-past / 0.045).exp())
+        };
+        // No option is chosen for now, so settling into any of them glides.
+        (self.selected, self.since) = (Some(usize::MAX), None);
+        let mut piece = self.shown;
+        piece.origin += host.origin;
+        (piece, !near)
+    }
+}
+
+pub(crate) type Slides = Rc<RefCell<Slide>>;
+pub(crate) fn slides(id: &ElementId, len: usize, w: &mut Window, cx: &mut App) -> Slides {
+    let slide = w
+        .use_keyed_state((id.clone(), "slide"), cx, |_, _| Slides::default())
+        .read(cx)
+        .clone();
+    slide.borrow_mut().cells.resize(len, Default::default());
+    slide
+}
+/// Reports where option `i` was laid out. Place it inside a relative parent.
+pub(crate) fn cell(slide: &Slides, i: usize, grow: f32) -> impl IntoElement {
+    let slide = slide.clone();
+    canvas(
+        move |b, _, _| {
+            if let Some(cell) = slide.borrow_mut().cells.get_mut(i) {
+                *cell = b.dilate(px(grow));
+            }
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .inset_0()
+    .size_full()
 }
 
 #[derive(IntoElement)]
@@ -296,25 +438,10 @@ impl RenderOnce for Segmented {
         let t = cx.theme();
         let len = self.options.len();
         let sel = self.selected.min(len.saturating_sub(1));
-        let handles: Vec<_> = (0..len)
-            .map(|i| {
-                let id = (self.id.clone(), format!("segment-{i}"));
-                w.use_keyed_state(id, cx, |_, cx| cx.focus_handle())
-                    .read(cx)
-                    .clone()
-                    .tab_index(0)
-                    .tab_stop(i == sel)
-            })
-            .collect();
+        let handles = roving(&self.id, len, sel, w, cx);
         let focus = handles.clone();
         let change = self.change.clone();
-        let slide = w
-            .use_keyed_state((self.id.clone(), "slide"), cx, |_, _| {
-                Rc::new(RefCell::new(Slide::default()))
-            })
-            .read(cx)
-            .clone();
-        slide.borrow_mut().cells.resize(len, Default::default());
+        let slide = slides(&self.id, len, w, cx);
         let still = cx.reduce_motion() || locked;
         let kind = Material::Liquid.effective(cx);
         let track = slide.clone();
@@ -351,15 +478,8 @@ impl RenderOnce for Segmented {
                 .size_full(),
             )
             .on_key_down(move |ev, w, cx| {
-                if locked || len == 0 {
+                let Some(next) = turn_to(&ev.keystroke.key, sel, len, |_| locked) else {
                     return;
-                }
-                let next = match ev.keystroke.key.as_str() {
-                    "left" | "up" => (sel + len - 1) % len,
-                    "right" | "down" => (sel + 1) % len,
-                    "home" => 0,
-                    "end" => len - 1,
-                    _ => return,
                 };
                 w.focus(&focus[next], cx);
                 if let Some(f) = &change {
@@ -369,7 +489,6 @@ impl RenderOnce for Segmented {
             });
         for (i, (name, focus)) in self.options.into_iter().zip(handles).enumerate() {
             let f = self.change.clone();
-            let cells = slide.clone();
             let mut action = Action::new(i, name.clone());
             action.blocked = self.blocked.clone();
             wrap = wrap.child(
@@ -390,23 +509,9 @@ impl RenderOnce for Segmented {
                     .px(px(11.))
                     // One weight for every state, so a choice never shifts its neighbours.
                     .font_weight(gpui::FontWeight::MEDIUM)
-                    .when(i != sel, |el| {
-                        el.text_color(t.secondary)
-                            .when(!locked, |el| el.hover(move |s| s.text_color(t.text)))
-                    })
-                    .child(
-                        canvas(
-                            move |b, _, _| {
-                                if let Some(cell) = cells.borrow_mut().cells.get_mut(i) {
-                                    *cell = b.dilate(px(2.));
-                                }
-                            },
-                            |_, _, _, _| {},
-                        )
-                        .absolute()
-                        .inset_0()
-                        .size_full(),
-                    )
+                    .when(i != sel, |el| el.text_color(t.secondary))
+                    .when(!locked, |el| el.hover(move |s| s.text_color(t.text)))
+                    .child(cell(&slide, i, 2.))
                     .child(name),
             );
         }
