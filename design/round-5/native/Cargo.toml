@@ -1,0 +1,31 @@
+[package]
+name = "natsu-material-study"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+resolver = "2"
+
+[features]
+default = []
+glass = []
+
+[dependencies]
+gpui = { package = "gpui-pre", version = "=0.3.9", default-features = false }
+
+[dev-dependencies]
+gpui = { package = "gpui-pre", version = "=0.3.9", default-features = false, features = ["test-support"] }
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.9", default-features = false, features = ["font-kit", "runtime_shaders", "x11", "wayland", "test-support"] }
+
+# Local study only. The host, not a published library, owns the patch set.
+[patch.crates-io]
+gpui-pre = { path = "../../../../natsu/vendor/gpui-pre" }
+gpui-pre-apple = { path = "../../../../natsu/vendor/gpui-pre-apple" }
+gpui-pre-windows = { path = "../../../../natsu/vendor/gpui-pre-windows" }
+gpui-pre-macos = { path = "../../../../natsu/vendor/gpui-pre-macos" }
+gpui-pre-linux = { path = "../../../../natsu/vendor/gpui-pre-linux" }
+
+[profile.dev]
+debug = 0
+incremental = false

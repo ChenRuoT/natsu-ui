@@ -1,0 +1,6 @@
+/target/
+/dist/
+# Archives of the unpacked design rounds next to them.
+/design/*.zip
+__pycache__/
+*.pyc
