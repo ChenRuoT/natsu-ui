@@ -38,7 +38,8 @@ impl Action {
             .flex()
             .items_center()
             .justify_center()
-            .border_1()
+            // Reserved for the focus ring, so focus never moves the layout.
+            .border_2()
             .border_color(gpui::transparent_black())
             .rounded(RADIUS)
             .text_size(CONTROL)
@@ -99,10 +100,8 @@ impl Render for Tooltip {
             .bg(t.panel)
             .rounded(RADIUS)
             .px(px(9.))
-            .py(px(6.))
-            .border_1()
-            .border_color(t.stroke)
-            .shadow_sm()
+            .py(px(5.))
+            .shadow(material::shadow(t, 1.))
             .child(self.label.clone())
             .when_some(self.key.clone(), |b, k| b.child(Keycap::new(k)))
     }
@@ -160,16 +159,21 @@ impl RenderOnce for Button {
         let label = self.action.name.clone();
         let disabled = self.action.blocked.is_some();
         let (bg, fg, hover, pressed) = match self.kind {
-            _ if disabled => (t.canvas, t.secondary, t.canvas, t.canvas),
+            _ if disabled => (t.fill, t.secondary, t.fill, t.fill),
             Variant::Primary => (t.primary, t.on_primary, t.hover, t.pressed),
             Variant::Danger => (
-                t.danger,
-                readable(t.danger),
-                t.danger.opacity(0.93),
-                t.danger,
+                t.danger_fill,
+                gpui::white(),
+                t.danger_fill.blend(gpui::black().opacity(0.08)),
+                t.danger_fill.blend(gpui::black().opacity(0.16)),
             ),
-            Variant::Secondary => (t.panel, t.text, t.wash, t.canvas),
-            Variant::Ghost => (gpui::transparent_black(), t.secondary, t.wash, t.canvas),
+            Variant::Secondary => (t.fill, t.text, t.fill_hover, t.fill_pressed),
+            Variant::Ghost => (
+                gpui::transparent_black(),
+                t.secondary,
+                t.fill,
+                t.fill_pressed,
+            ),
         };
         if self.pending {
             self.action.handler = None;
@@ -180,28 +184,19 @@ impl RenderOnce for Button {
             .gap(px(6.))
             .when_some(self.icon, |el, i| el.child(Icon::new(i).small().ink(fg)))
             .child(label);
-        let material = Material::Liquid.effective(cx);
-        let glazed = !disabled && self.kind == Variant::Primary && material != Material::Solid;
+        let filled = !disabled && matches!(self.kind, Variant::Primary | Variant::Danger);
         let base = self
             .action
             .base(Role::Button, t)
             .px(px(12.))
+            .bg(bg)
             .text_color(fg)
-            .when(!glazed, |el| el.bg(bg))
-            .when(glazed, |el| {
-                el.relative().child(material::coat(
-                    div().absolute().inset_0().rounded(RADIUS),
-                    material,
-                    bg,
-                    0.12,
-                    RADIUS,
-                    0.92,
-                ))
-            })
-            .when(self.kind != Variant::Ghost, |b| b.border_color(t.stroke))
+            .font_weight(gpui::FontWeight::MEDIUM)
+            .when(disabled, |b| b.opacity(0.62))
+            // On its own colour the usual ring would vanish. Use the label ink.
+            .when(filled, |b| b.focus_visible(move |s| s.border_color(fg)))
             .when(!disabled && !self.pending, |b| {
-                b.hover(move |s| s.bg(if glazed { readable(fg) } else { hover }))
-                    .active(move |s| s.bg(if glazed { fg } else { pressed }))
+                b.hover(move |s| s.bg(hover)).active(move |s| s.bg(pressed))
             });
         if self.pending {
             base.relative().child(contents.invisible()).child(
@@ -260,7 +255,7 @@ impl RenderOnce for IconButton {
         };
         let disabled = self.action.blocked.is_some();
         let ink = if disabled {
-            t.rail
+            t.secondary.opacity(0.45)
         } else if self.selected {
             t.focus
         } else {
@@ -270,10 +265,10 @@ impl RenderOnce for IconButton {
             .base(Role::Button, t)
             .size(if self.compact { px(24.) } else { HEIGHT })
             .aria_selected(self.selected)
-            .when(self.selected, |el| el.bg(t.wash).border_color(t.stroke))
+            .when(self.selected, |el| el.bg(t.focus.opacity(0.12)))
             .when(!disabled, |el| {
-                el.hover(move |s| s.bg(t.wash))
-                    .active(move |s| s.bg(t.canvas))
+                el.hover(move |s| s.bg(t.fill_hover))
+                    .active(move |s| s.bg(t.fill_pressed))
             })
             .tooltip(move |_, cx| cx.new(|_| tip.clone()).into())
             .child(Icon::new(self.icon).ink(ink))
@@ -311,27 +306,30 @@ impl RenderOnce for NavItem {
         let t = cx.theme();
         let name = self.action.name.clone();
         let disabled = self.action.blocked.is_some();
-        let ink = if self.selected { t.focus } else { t.secondary };
+        let (ink, mark) = if self.selected {
+            (t.text, t.focus)
+        } else {
+            (t.secondary, t.secondary)
+        };
         self.action
             .base(Role::Button, t)
             .w_full()
-            .h(px(34.))
+            .h(px(32.))
+            .rounded(px(8.))
             .justify_start()
             .gap(px(10.))
-            .px(px(10.))
+            .px(px(8.))
             .text_size(BODY)
             .text_color(ink)
             .aria_selected(self.selected)
             .when(self.selected, |el| {
-                el.bg(t.wash)
-                    .border_color(t.focus.opacity(0.24))
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                el.bg(t.fill_hover).font_weight(gpui::FontWeight::MEDIUM)
             })
             .when(disabled, |el| el.opacity(0.55))
             .when(!disabled && !self.selected, |el| {
-                el.hover(move |s| s.bg(t.wash.opacity(0.76)))
+                el.hover(move |s| s.bg(t.fill).text_color(t.text))
             })
-            .child(Icon::new(self.icon).ink(ink))
+            .child(Icon::new(self.icon).ink(mark))
             .child(name)
             .when(self.done, |el| {
                 el.child(div().flex_1())

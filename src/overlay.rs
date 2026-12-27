@@ -1,11 +1,22 @@
 use crate::{action::Action, choice::Change, *};
 use gpui::{
-    Anchor, App, Div, ElementId, Entity, FocusHandle, FontWeight, Pixels, Point, Role,
-    SharedString, Window, anchored, deferred, div, point, prelude::*, px,
+    Anchor, Animation, AnimationExt, App, Bounds, Div, ElementId, Entity, FocusHandle, FontWeight,
+    Pixels, Point, Role, SharedString, Window, anchored, canvas, deferred, div, point, prelude::*,
+    px,
 };
-use std::rc::Rc;
+use std::{cell::Cell, rc::Rc, time::Duration};
 
 type Close = Rc<dyn Fn(&mut Window, &mut App)>;
+
+/// Overlays drop the last few pixels into place. Position only: fading glass
+/// would flash its backdrop. GPUI skips this when motion is reduced.
+fn arrive(id: &'static str, rise: f32, body: Div) -> impl IntoElement {
+    body.relative().with_animation(
+        id,
+        Animation::new(Duration::from_millis(190)).with_easing(|p| 1. - (1. - p).powi(4)),
+        move |el, p| el.top(px(-rise * (1. - p))),
+    )
+}
 
 /// Install once on the root (or on an overlay). Trap focus only inside a modal scope.
 pub fn focus_scope(handle: &FocusHandle, trap: bool) -> Div {
@@ -55,7 +66,10 @@ struct ListState {
     parent: Option<usize>,
     query: String,
     scroll: gpui::ScrollHandle,
-    origin: Option<Point<Pixels>>,
+    open: bool,
+    /// The trigger as last laid out. The list hangs from it, not the pointer.
+    bounds: Rc<Cell<Bounds<Pixels>>>,
+    pointer: Cell<Point<Pixels>>,
 }
 fn enter_level(state: &Entity<ListState>, parent: Option<usize>, index: usize, cx: &mut App) {
     state.update(cx, |s, cx| {
@@ -68,7 +82,7 @@ fn enter_level(state: &Entity<ListState>, parent: Option<usize>, index: usize, c
 }
 fn close_list(s: &Entity<ListState>, w: &mut Window, cx: &mut App) {
     s.update(cx, |s, cx| {
-        s.origin = None;
+        s.open = false;
         w.focus(&s.trigger, cx);
         cx.notify()
     })
@@ -179,12 +193,16 @@ impl RenderOnce for Menu {
             trigger: cx.focus_handle().tab_index(0),
             list: cx.focus_handle(),
             cursor: 0,
-            origin: None,
+            open: false,
+            bounds: Default::default(),
+            pointer: Default::default(),
             query: String::new(),
             parent: None,
             scroll: gpui::ScrollHandle::new(),
         });
-        let origin = state.read(cx).origin;
+        let is_open = state.read(cx).open;
+        let trigger_bounds = state.read(cx).bounds.clone();
+        let measured = trigger_bounds.clone();
         let button = state.read(cx).trigger.clone();
         let open = state.clone();
         let mut action = Action::new(self.id, self.label);
@@ -193,12 +211,13 @@ impl RenderOnce for Menu {
             .or_else(|| (n == 0).then(|| action.name.clone()));
         let disabled = action.blocked.is_some();
         let trigger = action
-            .listen(move |e, w, cx| {
+            .listen(move |_, w, cx| {
                 if n == 0 {
                     return;
                 }
                 open.update(cx, |s, cx| {
-                    s.origin = Some(e.position() + point(px(-12.), px(8.)));
+                    s.open = true;
+                    s.pointer.set(w.mouse_position());
                     s.cursor = selected.unwrap_or(0).min(n - 1);
                     s.parent = None;
                     s.query.clear();
@@ -210,22 +229,37 @@ impl RenderOnce for Menu {
             .base(Role::Button, t)
             .when(!disabled, |el| el.track_focus(&button))
             .when(disabled, |el| el.opacity(0.52))
-            .aria_expanded(origin.is_some())
+            .aria_expanded(is_open)
             .aria_value(text.clone())
-            .px(px(10.))
-            .bg(t.panel)
-            .border_color(t.stroke)
-            .gap(px(14.))
-            .when(!disabled, |el| el.hover(move |s| s.bg(t.wash)))
+            .pl(px(10.))
+            .pr(px(7.))
+            .bg(if is_open { t.fill_pressed } else { t.fill })
+            .gap(px(8.))
+            .font_weight(FontWeight::MEDIUM)
+            .when(!disabled, |el| {
+                el.hover(move |s| s.bg(t.fill_hover))
+                    .active(move |s| s.bg(t.fill_pressed))
+            })
             .child(text)
-            .child(Icon::new(IconName::Down).small());
-        let root = div().relative().child(trigger);
-        let Some(at) = origin else {
-            return root;
-        };
-        if disabled {
+            .child(Icon::new(IconName::Down).small().ink(t.secondary));
+        let root = div().relative().child(trigger).child(
+            canvas(move |b, _, _| measured.set(b), |_, _, _, _| {})
+                .absolute()
+                .inset_0()
+                .size_full(),
+        );
+        if disabled || !is_open {
             return root;
         }
+        let trigger = trigger_bounds.get();
+        let width = trigger.size.width.max(px(196.));
+        // Hang from whichever edge keeps the list inside the window.
+        let (corner, at) = if trigger.origin.x + width > w.viewport_size().width - px(24.) {
+            (Anchor::TopRight, trigger.bottom_right())
+        } else {
+            (Anchor::TopLeft, trigger.bottom_left())
+        };
+        let at = at + point(px(0.), px(6.));
         let s = state.read(cx);
         let parent = s.parent.filter(|i| self.branches.contains_key(i));
         let branch = parent.and_then(|i| self.branches.get(&i));
@@ -268,11 +302,11 @@ impl RenderOnce for Menu {
             .id("options")
             .role(Role::Menu)
             .track_focus(&s.list)
-            .w(px(202.))
+            .w(width)
             .flex()
             .flex_col()
-            .gap(px(2.))
-            .p(px(5.))
+            .gap(px(4.))
+            .p(px(6.))
             .occlude()
             .on_mouse_down_out(move |_, w, cx| {
                 close_list(&outside, w, cx);
@@ -292,7 +326,7 @@ impl RenderOnce for Menu {
                         .rounded(RADIUS)
                         .text_size(CONTROL)
                         .text_color(t.secondary)
-                        .hover(move |el| el.bg(t.wash))
+                        .hover(move |el| el.bg(t.fill))
                         .child(Icon::new(IconName::Back))
                         .child(self.items[i].clone())
                         .on_click(move |_, _, cx| enter_level(&back, None, i, cx)),
@@ -322,10 +356,11 @@ impl RenderOnce for Menu {
             .overflow_y_scroll()
             .flex()
             .flex_col()
-            .gap(px(2.));
+            .gap(px(1.));
         for (pos, &i) in visible.iter().enumerate() {
             let name = items[i].clone();
             let fire = activate.clone();
+            let aim = state.clone();
             let row = div()
                 .id(i)
                 .role(Role::MenuItem)
@@ -338,18 +373,29 @@ impl RenderOnce for Menu {
                 .items_center()
                 .gap(px(7.))
                 .px(px(8.))
-                .rounded(RADIUS)
+                .rounded(px(10.))
                 .text_size(CONTROL)
                 .text_color(t.text)
                 .cursor_pointer()
-                .when(pos == cursor, |el| el.bg(t.wash).aria_active_descendant())
-                .hover(move |v| v.bg(t.focus.opacity(0.17)))
+                .when(pos == cursor, |el| {
+                    el.bg(t.fill_hover).aria_active_descendant()
+                })
+                // The pointer moves the same highlight as the arrow keys. A
+                // still pointer must not steal it back while keys scroll.
+                .on_mouse_move(move |e, _, cx| {
+                    aim.update(cx, |s, cx| {
+                        if s.pointer.replace(e.position) != e.position && s.cursor != pos {
+                            s.cursor = pos;
+                            cx.notify();
+                        }
+                    })
+                })
                 .child(div().flex_1().truncate().child(name))
                 .when(selected == Some(i), |el| {
                     el.child(Icon::new(IconName::Check).small().ink(t.focus))
                 })
                 .when(groups.contains(&i), |el| {
-                    el.child(Icon::new(IconName::Down).small())
+                    el.child(Icon::new(IconName::Down).small().turned().ink(t.secondary))
                 })
                 .on_click(move |_, w, cx| fire(i, w, cx));
             rows = rows.child(row);
@@ -414,14 +460,19 @@ impl RenderOnce for Menu {
         root.child(
             deferred(
                 anchored()
+                    .anchor(corner)
                     .position(at)
                     .snap_to_window_with_margin(px(10.))
-                    .child(
-                        div()
-                            .rounded(PANEL)
-                            .shadow_md()
-                            .child(Panel::new(Material::Liquid).frost(0.84).child(list)),
-                    ),
+                    .child(arrive(
+                        "menu-arrives",
+                        5.,
+                        div().child(
+                            Panel::new(Material::Liquid)
+                                .lifted()
+                                .frost(0.86)
+                                .child(list),
+                        ),
+                    )),
             )
             .with_priority(3),
         )
@@ -532,12 +583,16 @@ impl RenderOnce for Popover {
             anchored()
                 .position(self.at)
                 .snap_to_window_with_margin(px(10.))
-                .child(
-                    div()
-                        .rounded(PANEL)
-                        .shadow_md()
-                        .child(Panel::new(Material::Liquid).frost(0.85).child(body)),
-                ),
+                .child(arrive(
+                    "popover-arrives",
+                    6.,
+                    div().child(
+                        Panel::new(Material::Liquid)
+                            .lifted()
+                            .frost(0.86)
+                            .child(body),
+                    ),
+                )),
         )
         .with_priority(2)
     }
@@ -551,6 +606,7 @@ pub struct Dialog {
     accept: SharedString,
     cancel: SharedString,
     resolve: Change<bool>,
+    destructive: bool,
 }
 impl Dialog {
     pub fn new(
@@ -568,16 +624,23 @@ impl Dialog {
             accept: accept.into(),
             cancel: cancel.into(),
             resolve: Rc::new(resolve),
+            destructive: false,
         }
+    }
+    /// Colour the accepting button as a warning when it cannot be undone.
+    pub fn destructive(mut self) -> Self {
+        self.destructive = true;
+        self
     }
 }
 impl RenderOnce for Dialog {
     fn render(self, w: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme();
         let (focus, previous) = overlay_scope(self.id.clone(), w, cx);
+        let resolve = self.resolve;
         let finish = move |yes, w: &mut Window, cx: &mut App| {
             return_to(previous.clone(), w, cx);
-            (self.resolve)(&yes, w, cx);
+            resolve(&yes, w, cx);
         };
         let cancel = finish.clone();
         let accept = finish.clone();
@@ -586,11 +649,11 @@ impl RenderOnce for Dialog {
             .role(Role::Dialog)
             .aria_label(self.title.clone())
             .occlude()
-            .w(px(366.))
+            .w(px(380.))
             .flex()
             .flex_col()
-            .gap(px(12.))
-            .p(px(21.))
+            .gap(px(8.))
+            .p(px(20.))
             .on_key_down(move |k, w, cx| {
                 if k.keystroke.key == "escape" {
                     finish(false, w, cx);
@@ -599,7 +662,7 @@ impl RenderOnce for Dialog {
             })
             .child(
                 div()
-                    .text_size(px(17.))
+                    .text_size(px(15.))
                     .text_color(t.text)
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(self.title),
@@ -612,7 +675,7 @@ impl RenderOnce for Dialog {
             )
             .child(
                 div()
-                    .mt(px(10.))
+                    .mt(px(14.))
                     .flex()
                     .justify_end()
                     .gap(px(8.))
@@ -622,7 +685,13 @@ impl RenderOnce for Dialog {
                     )
                     .child(
                         Button::new("ok", self.accept)
-                            .primary()
+                            .map(|b| {
+                                if self.destructive {
+                                    b.danger()
+                                } else {
+                                    b.primary()
+                                }
+                            })
                             .on_click(move |_, w, cx| accept(true, w, cx)),
                     ),
             );
@@ -639,13 +708,17 @@ impl RenderOnce for Dialog {
                         .items_center()
                         .justify_center()
                         .occlude()
-                        .bg(gpui::black().opacity(0.33))
-                        .child(
-                            div()
-                                .rounded(PANEL)
-                                .shadow_lg()
-                                .child(Panel::new(Material::Frosted).frost(1.).child(dialog)),
-                        ),
+                        .bg(gpui::black().opacity(if t.mode == Mode::Dark { 0.46 } else { 0.20 }))
+                        .child(arrive(
+                            "dialog-arrives",
+                            8.,
+                            div().child(
+                                Panel::new(Material::Liquid)
+                                    .lifted()
+                                    .frost(1.)
+                                    .child(dialog),
+                            ),
+                        )),
                 ),
         )
         .with_priority(5)

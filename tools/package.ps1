@@ -18,9 +18,11 @@ try {
     Copy-Item -LiteralPath 'docs\gallery.txt' -Destination (Join-Path $dir 'README.txt')
     $files = 'Natsu UI Gallery.exe','NOTICE','LICENSE','README.txt','licenses' | ForEach-Object { Join-Path $dir $_ }
     Compress-Archive -LiteralPath $files -DestinationPath $zip -Force
-    Get-FileHash -Algorithm SHA256 -LiteralPath $exe,$zip | ForEach-Object {
-        '{0}  {1}' -f $_.Hash.ToLowerInvariant(),(Split-Path -Leaf $_.Path)
-    } | Set-Content -Encoding ascii -LiteralPath (Join-Path $dir 'SHA256SUMS')
+    # sha256sum -c expects plain line feeds.
+    $sums = Get-FileHash -Algorithm SHA256 -LiteralPath $exe,$zip | ForEach-Object {
+        "{0}  {1}`n" -f $_.Hash.ToLowerInvariant(),(Split-Path -Leaf $_.Path)
+    }
+    Set-Content -Encoding ascii -NoNewline -LiteralPath (Join-Path $dir 'SHA256SUMS') -Value ($sums -join '')
     Get-Content -LiteralPath (Join-Path $dir 'SHA256SUMS')
 } finally {
     Pop-Location

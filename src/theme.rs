@@ -60,12 +60,12 @@ impl Accent {
 }
 
 pub const HEIGHT: Pixels = px(28.);
-pub const RADIUS: Pixels = px(6.);
+pub const RADIUS: Pixels = px(7.);
 pub const CONTROL: Pixels = px(12.5);
 pub const BODY: Pixels = px(13.);
 pub const CAPTION: Pixels = px(11.5);
-pub const GROUP: Pixels = px(9.);
-pub const PANEL: Pixels = px(12.);
+pub const GROUP: Pixels = px(12.);
+pub const PANEL: Pixels = px(16.);
 
 pub fn contrast(a: Hsla, b: Hsla) -> f32 {
     fn l(c: Rgba) -> f32 {
@@ -115,7 +115,14 @@ pub struct Theme {
     pub secondary: Hsla,
     pub canvas: Hsla,
     pub panel: Hsla,
+    /// Hairlines between rows. Controls are told apart by fill, not outline.
     pub stroke: Hsla,
+    /// Translucent neutral steps for controls at rest, hovered and pressed.
+    pub fill: Hsla,
+    pub fill_hover: Hsla,
+    pub fill_pressed: Hsla,
+    /// The raised piece in a fill, e.g. the selected segment.
+    pub raised: Hsla,
     pub primary: Hsla,
     pub on_primary: Hsla,
     pub focus: Hsla,
@@ -128,6 +135,8 @@ pub struct Theme {
     pub success: Hsla,
     pub warning: Hsla,
     pub danger: Hsla,
+    /// Behind white text on a button that destroys something.
+    pub danger_fill: Hsla,
 }
 impl Theme {
     pub fn glacier(mode: Mode) -> Self {
@@ -137,13 +146,16 @@ impl Theme {
         let dark = mode == Mode::Dark;
         let pair = |day, night| Hsla::from(rgb(if dark { night } else { day }));
         let (primary, on_primary, focus) = accent.colors(dark);
-        let panel = pair(0xfafdff, 0x202731);
-        let text = pair(0x172537, 0xf4f7fc);
+        let panel = pair(0xffffff, 0x181b20);
+        let text = pair(0x14181f, 0xeef1f5);
         let active = if accent == Accent::Glacier {
-            pair(0x248fdd, 0x76c7fe)
+            pair(0x1f88d9, 0x3a9ce8)
         } else {
             focus
         };
+        // Neutral ink keeps the accent the only colour on a page.
+        let ink = pair(0x1a2433, 0xe4ecf8);
+        let step = |day: f32, night: f32| ink.opacity(if dark { night } else { day });
         Self {
             mode,
             accent,
@@ -153,17 +165,26 @@ impl Theme {
             active,
             panel,
             text,
-            secondary: secondary_ink(panel, text),
-            canvas: pair(0xeaf1f8, 0x121a24),
-            stroke: pair(0x465d79, 0xc4d6ea).opacity(if dark { 0.19 } else { 0.17 }),
-            rail: pair(0xa4b3c3, 0x596c80),
-            thumb: pair(0xffffff, 0x123955),
+            secondary: pair(0x5b636f, 0xa3abb7),
+            canvas: pair(0xf4f5f8, 0x0e1014),
+            stroke: step(0.09, 0.10),
+            fill: step(0.06, 0.08),
+            fill_hover: step(0.10, 0.13),
+            fill_pressed: step(0.15, 0.18),
+            raised: if dark { ink.opacity(0.17) } else { panel },
+            rail: pair(0xb9c0cb, 0x4d5562),
+            thumb: if contrast(rgb(0xffffff).into(), active) >= 2.4 {
+                rgb(0xffffff).into()
+            } else {
+                rgb(0x15181e).into()
+            },
             wash: panel.blend(focus.opacity(if dark { 0.19 } else { 0.10 })),
-            hover: primary.blend(readable(on_primary).opacity(0.14)),
-            pressed: primary.blend(on_primary.opacity(0.10)),
-            success: pair(0x0a7057, 0x72dcbc),
-            warning: pair(0x96501a, 0xffc582),
-            danger: pair(0xb03646, 0xff929b),
+            hover: primary.blend(readable(on_primary).opacity(0.16)),
+            pressed: primary.blend(on_primary.opacity(0.09)),
+            success: pair(0x0b7458, 0x66d6b3),
+            warning: pair(0x96501a, 0xf7be7d),
+            danger: pair(0xc2323f, 0xff8f97),
+            danger_fill: pair(0xc93340, 0xc73a46),
         }
     }
     pub fn install(self, cx: &mut App) {
@@ -201,6 +222,16 @@ mod tests {
                 for c in [t.text, t.secondary, t.focus, t.success, t.danger, t.warning] {
                     assert!(contrast(t.panel, c) >= 4.5, "{mode:?} {accent:?} {c:?}");
                 }
+                // Labels sit on filled controls, and those on a panel or the page.
+                for base in [t.panel, t.canvas] {
+                    for c in [t.text, t.secondary] {
+                        let fill = base.blend(t.fill);
+                        assert!(contrast(fill, c) >= 4.5, "{mode:?} {accent:?} {c:?}");
+                    }
+                    assert!(contrast(base.blend(t.fill_pressed), t.text) >= 4.5);
+                }
+                assert!(contrast(t.danger_fill, rgb(0xffffff).into()) >= 4.5);
+                assert!(contrast(t.thumb, t.active) >= 2.4, "{mode:?} {accent:?}");
             }
         }
     }

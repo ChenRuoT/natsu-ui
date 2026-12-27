@@ -56,15 +56,18 @@ impl RenderOnce for Badge {
             .flex_none()
             .flex()
             .items_center()
-            .h(px(21.))
-            .px(px(7.))
-            .gap(px(4.))
-            .rounded(px(5.))
+            .h(px(20.))
+            .px(px(8.))
+            .gap(px(5.))
+            .rounded(px(10.))
             .text_size(CAPTION)
-            .bg(c.opacity(0.09))
+            .bg(c.opacity(0.10))
             .text_color(c)
             .whitespace_nowrap()
-            .when(self.tone != Tone::Neutral, |el| {
+            .when(self.tone == Tone::Info, |el| {
+                el.child(div().size(px(6.)).rounded(px(3.)).bg(c))
+            })
+            .when(!matches!(self.tone, Tone::Neutral | Tone::Info), |el| {
                 el.child(Icon::new(self.tone.icon()).small().ink(c))
             })
             .child(self.title)
@@ -88,10 +91,8 @@ impl RenderOnce for Keycap {
             .min_w(px(20.))
             .h(px(20.))
             .px(px(5.))
-            .rounded(px(4.))
-            .bg(t.canvas)
-            .border_1()
-            .border_color(t.stroke)
+            .rounded(px(5.))
+            .bg(t.fill_hover)
             .text_color(t.secondary)
             .text_size(CAPTION)
             .child(self.0)
@@ -109,7 +110,7 @@ impl RenderOnce for SectionLabel {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         div()
             .text_size(CAPTION)
-            .font_weight(FontWeight::SEMIBOLD)
+            .font_weight(FontWeight::MEDIUM)
             .text_color(cx.theme().secondary)
             .child(self.0)
     }
@@ -130,7 +131,7 @@ impl Default for Group {
 }
 impl Group {
     pub fn new() -> Self {
-        Self(div().flex().flex_col().gap(px(12.)).p(px(17.)))
+        Self(div().flex().flex_col().gap(px(12.)).p(px(18.)))
     }
     pub fn compact(mut self) -> Self {
         self.0 = self.0.gap(px(8.)).p(px(12.));
@@ -149,9 +150,7 @@ impl RenderOnce for Group {
             .w_full()
             .flex_none()
             .rounded(GROUP)
-            .bg(t.panel.opacity(0.91))
-            .border_1()
-            .border_color(t.stroke)
+            .bg(t.panel)
             .text_color(t.text)
             .text_size(BODY)
     }
@@ -252,9 +251,13 @@ impl RenderOnce for Field {
             .child(
                 self.body
                     .rounded(RADIUS)
-                    .bg(t.canvas.opacity(0.62))
+                    .bg(t.fill)
                     .border_1()
-                    .border_color(if self.error { t.danger } else { t.stroke }),
+                    .border_color(if self.error {
+                        t.danger
+                    } else {
+                        gpui::transparent_black()
+                    }),
             )
             .when_some(self.hint, |el, h| {
                 el.child(
@@ -297,10 +300,8 @@ impl RenderOnce for Notice {
             .gap(px(9.))
             .px(px(12.))
             .py(px(9.))
-            .rounded(GROUP)
+            .rounded(px(10.))
             .bg(ink.opacity(0.08))
-            .border_1()
-            .border_color(ink.opacity(0.18))
             .text_size(CONTROL)
             .text_color(t.text)
             .child(Icon::new(self.tone.icon()).ink(ink))
@@ -346,7 +347,7 @@ impl RenderOnce for EmptyState {
             .items_center()
             .text_size(BODY)
             .text_color(t.text)
-            .child(Icon::new(self.icon).large().ink(t.focus))
+            .child(Icon::new(self.icon).large().ink(t.secondary))
             .child(div().font_weight(FontWeight::SEMIBOLD).child(self.title))
             .child(
                 div()
@@ -387,7 +388,7 @@ impl RenderOnce for Progress {
             .aria_max_numeric_value(1.)
             .w_full()
             .h(px(4.))
-            .bg(t.stroke)
+            .bg(t.fill_hover)
             .rounded(px(2.))
             .child(
                 div()

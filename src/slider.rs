@@ -5,6 +5,9 @@ use gpui::{
 };
 use std::{cell::Cell, rc::Rc};
 
+/// Resting knob, including the ring that parts it from the rail.
+const KNOB: f32 = 20.;
+
 #[derive(Default)]
 struct Drag {
     active: Cell<bool>,
@@ -58,19 +61,39 @@ impl RenderOnce for Slider {
             state.active.set(false);
         }
         let active = state.active.get();
+        // Mixed, not faded: a see-through knob would show its own rail.
+        let ink = if self.blocked.is_some() {
+            t.panel.blend(t.active.opacity(0.42))
+        } else {
+            t.active
+        };
         let (down, keys) = (self.change.clone(), self.change.clone());
         let drag = state.clone();
+        // The knob travels inside the rail, so both ends line up with the text.
         let rail = div()
             .relative()
-            .h(px(3.))
-            .rounded(px(1.5))
-            .bg(t.stroke)
+            // Less the border that is reserved for the focus ring.
+            .mx(px(KNOB / 2. - 2.))
+            .h(px(4.))
             .child(
                 div()
-                    .h_full()
-                    .w(relative(val))
-                    .rounded(px(1.5))
-                    .bg(t.active),
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .left(px(-KNOB / 2.))
+                    .right(px(-KNOB / 2.))
+                    .rounded(px(2.))
+                    .bg(t.fill_pressed),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .left(px(-KNOB / 2.))
+                    .right(relative(1. - val))
+                    .rounded(px(2.))
+                    .bg(ink),
             )
             .child(
                 canvas(
@@ -108,34 +131,31 @@ impl RenderOnce for Slider {
                 .size_full(),
             );
         let knob = if active {
-            material::coat(
-                div()
-                    .absolute()
-                    .w(px(20.))
-                    .h(px(16.))
-                    .rounded(px(8.))
-                    .left(relative(val))
-                    .ml(px(-10.))
-                    .top(px(-6.5))
-                    .border_1()
-                    .border_color(t.focus),
-                Material::Liquid.effective(cx),
-                t.primary,
-                0.,
-                px(8.),
-                0.35,
-            )
+            // Held, the knob turns into a lens over its own rail.
+            let glass = material::Glass::lens(t.panel, 0.16, px(10.), t);
+            let kind = Material::Liquid.effective(cx);
+            div()
+                .absolute()
+                .w(px(30.))
+                .h(px(20.))
+                .left(relative(val))
+                .ml(px(-15.))
+                .top(px(-8.))
+                .rounded(px(10.))
+                .when(kind != Material::Liquid, |k| {
+                    k.border_2().border_color(t.active)
+                })
+                .child(canvas(|_, _, _| {}, move |b, _, w, _| glass.paint(kind, b, w)).size_full())
         } else {
             div()
                 .absolute()
-                .w(px(7.))
-                .h(px(15.))
+                .size(px(KNOB))
                 .left(relative(val))
-                .ml(px(-3.5))
-                .top(px(-6.))
-                .rounded(px(2.5))
-                .bg(t.focus)
-                .border_1()
+                .ml(px(-KNOB / 2.))
+                .top(px(2. - KNOB / 2.))
+                .rounded(px(KNOB / 2.))
+                .bg(ink)
+                .border_3()
                 .border_color(t.panel)
         };
         let slider = div()
@@ -152,16 +172,12 @@ impl RenderOnce for Slider {
             .justify_center()
             .flex()
             .flex_col()
-            .px(px(10.))
             .rounded(RADIUS)
-            .border_1()
+            .border_2()
             .border_color(gpui::transparent_black())
             .child(rail.child(knob));
         if let Some(reason) = self.blocked {
-            return slider
-                .aria_description(reason)
-                .cursor_not_allowed()
-                .opacity(0.5);
+            return slider.aria_description(reason).cursor_not_allowed();
         }
         slider
             .tab_index(0)

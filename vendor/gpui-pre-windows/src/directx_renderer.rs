@@ -835,10 +835,16 @@ impl DirectXRenderer {
             };
             self.draw_quads(start, ix - start)?;
             // A failed blur leaves the plain tint, as on a renderer without one.
-            self.blur_backdrop(quad, sigma)
+            let frosted = self
+                .blur_backdrop(quad, sigma)
                 .context("Blurring backdrop")
                 .log_err();
-            start = ix;
+            // Natsu UI: the glass pass already laid down its own tint.
+            start = if frosted.is_some() && glass_of(quad).is_some() {
+                ix + 1
+            } else {
+                ix
+            };
         }
         self.draw_quads(start, range.end - start)
     }
@@ -1034,20 +1040,28 @@ impl DirectXRenderer {
         let sigma = sigma.min(BACKDROP_MAX_SIGMA);
         // Frosting stops where the quad is clipped, like the quad itself: a
         // pinned header pushed under a toolbar must not blur the toolbar.
-        let bounds = quad.bounds.intersect(&quad.content_mask.bounds);
+        // Natsu UI: glass casts its shadow in the same pass, so it covers the
+        // reach of that shadow too, still inside the clip.
+        let glass = glass_of(quad);
+        let spill = glass.map_or(0., |glass| (glass.reach * 1.55).ceil());
+        let mut covered = quad.bounds;
+        covered.origin.x.0 -= spill;
+        covered.origin.y.0 -= spill;
+        covered.size.width.0 += spill * 2.;
+        covered.size.height.0 += spill * 2.;
+        let bounds = covered.intersect(&quad.content_mask.bounds);
         if bounds.size.width.0 <= 0. || bounds.size.height.0 <= 0. || sigma <= 0. {
             return Ok(());
         }
         // The gaussian reaches about 3 sigma, so snapshot that much around
         // the glass: the blur near its edges then averages the backdrop
         // beyond them instead of fading.
-        // Natsu UI: a zero-width dashed border opts a blur marker into
-        // refraction. Never form a new lens along a scroll clip.
-        let liquid = quad.border_style == gpui::BorderStyle::Dashed
-            && bounds == quad.bounds;
-        let rim = if liquid { (quad.corner_radii.top_left.0 * 0.40).min(14.) } else { 0. };
-        let travel = rim * 2.2;
-        let bleed = (sigma * 3.).max(travel).ceil() + 2.;
+        // Natsu UI: the bezel never exceeds the corner radius, or the normals
+        // of a straight edge and its corner would meet in a visible crease.
+        let bezel = glass.map_or(0., |glass| glass.bezel.min(quad.corner_radii.top_left.0));
+        // Past the centre of a corner the rays would cross and fold the image.
+        let travel = (bezel * 1.35).min(quad.corner_radii.top_left.0 * 0.8);
+        let bleed = (sigma * 3.).max(travel * 1.3).ceil() + 2.;
         let left = (bounds.origin.x.0 - bleed).floor().max(0.);
         let top = (bounds.origin.y.0 - bleed).floor().max(0.);
         let right = (bounds.origin.x.0 + bounds.size.width.0 + bleed)
@@ -1102,8 +1116,19 @@ impl DirectXRenderer {
             corner_radius: quad.corner_radii.top_left.0,
             sigma,
             texture_size: [scratch.width as f32, scratch.height as f32],
-            _pad: [rim, travel],
+            lens: [bezel, travel],
+            tint: [0.; 4],
+            glass: [0.; 4],
         };
+        if let Some(glass) = glass {
+            // The shape stays that of the whole quad. A scroll clip cuts the
+            // glass off instead of growing a new rim along the cut.
+            pass.bounds_origin = [quad.bounds.origin.x.0, quad.bounds.origin.y.0];
+            pass.bounds_size = [quad.bounds.size.width.0, quad.bounds.size.height.0];
+            let tint = Rgba::from(glass.tint);
+            pass.tint = [tint.r, tint.g, tint.b, tint.a];
+            pass.glass = [glass.vivid, glass.light, glass.reach, 1.];
+        }
 
         let source = D3D11_BOX {
             left: left as u32,
@@ -1150,8 +1175,8 @@ impl DirectXRenderer {
         }
 
         // Vertical pass, written back inside the glass's bounds.
-        pass.rect_origin = pass.bounds_origin;
-        pass.rect_size = pass.bounds_size;
+        pass.rect_origin = [bounds.origin.x.0, bounds.origin.y.0];
+        pass.rect_size = [bounds.size.width.0, bounds.size.height.0];
         pass.target_size = viewport;
         pass.region_origin = [left, top];
         update_buffer(context, params, &[pass])?;
@@ -1819,7 +1844,33 @@ struct BatchParams {
 
 const _: () = assert!(std::mem::size_of::<BatchParams>() == 16);
 
-/// `BackdropParams` in shaders.hlsl: five 16-byte registers.
+/// Natsu UI: what a glass quad asks for beyond the blur. A dashed style on a
+/// blur marker opts in. The marker's border is transparent, so its widths are
+/// free to carry the optics, each a whole number of device pixels.
+#[derive(Clone, Copy)]
+struct Glass {
+    tint: Hsla,
+    bezel: f32,
+    reach: f32,
+    light: f32,
+    vivid: f32,
+}
+
+fn glass_of(quad: &Quad) -> Option<Glass> {
+    if quad.border_style != gpui::BorderStyle::Dashed || backdrop_blur_sigma(quad).is_none() {
+        return None;
+    }
+    let widths = &quad.border_widths;
+    Some(Glass {
+        tint: quad.background.as_solid()?,
+        bezel: widths.top.0,
+        reach: widths.right.0,
+        light: (widths.bottom.0 / 100.).min(1.),
+        vivid: widths.left.0 / 100.,
+    })
+}
+
+/// `BackdropParams` in shaders.hlsl: seven 16-byte registers.
 #[derive(Clone, Copy, Debug, Default)]
 #[repr(C)]
 struct BackdropParams {
@@ -1833,10 +1884,12 @@ struct BackdropParams {
     corner_radius: f32,
     sigma: f32,
     texture_size: [f32; 2],
-    _pad: [f32; 2],
+    lens: [f32; 2],
+    tint: [f32; 4],
+    glass: [f32; 4],
 }
 
-const _: () = assert!(std::mem::size_of::<BackdropParams>() == 80);
+const _: () = assert!(std::mem::size_of::<BackdropParams>() == 112);
 
 /// `GroupMaskParams` in shaders.hlsl: four 16-byte registers.
 #[derive(Clone, Copy, Debug, Default)]

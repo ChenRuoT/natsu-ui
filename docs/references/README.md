@@ -1,6 +1,6 @@
 # Natsu UI 参考资料索引
 
-核对日期 2026-12-26　·　[设计规格](../design.zh-CN.md)　·　[GPUI 组件与分层](../components.md)　·　[第五轮预览](../../design/round-5/README.md)
+核对日期 2026-12-27　·　[设计规格](../design.zh-CN.md)　·　[GPUI 组件与分层](../components.md)　·　[第五轮预览](../../design/round-5/README.md)
 
 在仓库根目录运行 `rg -in '折射|按钮|FocusScope|掌管焦点|Switch|磨砂' docs` 可同时检索设计依据、实现位置与验收方法。英文标识与中文词条并列。源码链接按研究时的提交固定，在线文档会更新。
 
@@ -14,6 +14,13 @@
 | 谁管理主题和焦点 | [Ely 主题](https://github.com/ELY-Open-Source/Ely-GPUI-Components/blob/44f2b25196021a67222bb800418afcba5337a341/crates/ely-core/src/theme/mod.rs#L80-L113) · [焦点](https://github.com/ELY-Open-Source/Ely-GPUI-Components/blob/44f2b25196021a67222bb800418afcba5337a341/crates/ely-core/src/primitives/focus.rs#L121-L157) | [主题原型](../../design/round-5/native/src/theme.rs) · [事件测试](../../design/round-5/native/tests/contract.rs) |
 | 为什么有透明度却没有真模糊 | [GPUI 背景绘制](https://github.com/ChenRuoT/natsu/blob/c96ba351498a8c0320fbda7601de02cf9b9611af/vendor/gpui-pre/src/style.rs#L713-L754) → [标记](https://github.com/ChenRuoT/natsu/blob/c96ba351498a8c0320fbda7601de02cf9b9611af/vendor/gpui-pre/src/scene.rs#L552-L583) → [DirectX](https://github.com/ChenRuoT/natsu/blob/c96ba351498a8c0320fbda7601de02cf9b9611af/vendor/gpui-pre-windows/src/directx_renderer.rs#L810-L846) | [原生面板](../../design/round-5/native/src/material.rs) |
 | 花园为什么不能一直满亮 | [品牌](https://github.com/ChenRuoT/natsu/blob/c96ba351498a8c0320fbda7601de02cf9b9611af/docs/brand.md) · [原生光场](https://github.com/ChenRuoT/natsu/blob/c96ba351498a8c0320fbda7601de02cf9b9611af/crates/natsu-gpui/src/onboarding/field.rs) | [第三轮密度实验](../../design/round-3/README.md) · [第五轮检查](../../design/round-5/check.py) |
+
+## 0.2 去塑料感时用到的依据
+
+- [Liquid Glass 布局页](https://liquidglass.onemorethink.dev/docs/layout)　按钮、工具栏、标签、滑条、菜单用玻璃，侧栏等大面积用普通面板。透明玻璃压在空白底色上会变成灰色药丸。采用「少用玻璃」这一条。侧栏仍用玻璃，因为花园就在它背后。
+- [Liquid Glass 开关页](https://liquidglass.onemorethink.dev/docs/switch)　运动时镜片大于静止的旋钮。滑条按住时采用了这一点，回弹没有采用。
+- [Kube 的光学分析](https://kube.io/blog/liquid-glass-css-svg)　凸面圆角的高度函数 y = ⁴√(1 − (1 − x)⁴) 和折射率 1.5。0.2 的折射边直接按这两项推导，着色器为自行编写。
+- [Apple 材质说明](https://developer.apple.com/design/human-interface-guidelines/materials.md)　液态玻璃用于导航与控件层，内容层用标准材质。本轮只读到检索摘要，未通读原页。
 
 ## 原生实现检索
 

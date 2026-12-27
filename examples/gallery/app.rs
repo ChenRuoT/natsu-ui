@@ -52,6 +52,7 @@ pub struct Gallery {
     pub epoch: u64,
     pub offset: Point<Pixels>,
     pub grab: Option<Point<Pixels>>,
+    family: SharedString,
 }
 impl Gallery {
     pub fn new(w: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -84,6 +85,7 @@ impl Gallery {
             epoch: 0,
             offset: Point::default(),
             grab: None,
+            family: family(cx),
         }
     }
     pub fn s(&self, cn: &'static str, en: &'static str) -> &'static str {
@@ -186,25 +188,25 @@ impl Gallery {
             .h_full()
             .flex()
             .flex_col()
-            .px(px(9.))
-            .pt(px(13.))
-            .pb(px(10.))
+            .px(px(8.))
+            .pt(px(14.))
+            .pb(px(12.))
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(9.))
-                    .px(px(9.))
-                    .h(px(33.))
+                    .gap(px(10.))
+                    .px(px(8.))
+                    .h(px(30.))
                     .child(logo())
                     .child(
                         div()
-                            .text_size(px(19.))
+                            .text_size(px(16.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .child("Natsu UI"),
                     ),
             )
-            .child(div().h(px(if compact { 8. } else { 15. })));
+            .child(div().h(px(if compact { 8. } else { 16. })));
         for (i, (cn, en, icon)) in PAGES.iter().copied().enumerate() {
             if !compact && (i == 1 || i == 7) {
                 let text = if i == 1 {
@@ -215,13 +217,13 @@ impl Gallery {
                 nav = nav.child(
                     div()
                         .pl(px(10.))
-                        .mt(px(17.))
-                        .mb(px(7.))
+                        .mt(px(16.))
+                        .mb(px(6.))
                         .child(SectionLabel::new(text)),
                 );
             }
             nav = nav.child(
-                div().mb(px(if compact { 1. } else { 3. })).child(
+                div().mb(px(if compact { 0. } else { 2. })).child(
                     NavItem::new(("nav", i), self.s(cn, en), icon)
                         .selected(self.page == i)
                         .on_click(cx.listener(move |s, _, _, cx| s.activate(i, cx))),
@@ -231,14 +233,10 @@ impl Gallery {
         let lang = self.s("English", "简体中文");
         nav.child(div().flex_1()).child(
             div()
-                .rounded(GROUP)
-                .bg(t.panel.opacity(0.62))
-                .border_1()
-                .border_color(t.stroke)
-                .p(px(9.))
+                .px(px(10.))
                 .flex()
                 .flex_col()
-                .gap(px(7.))
+                .gap(px(4.))
                 .child(
                     div()
                         .flex()
@@ -263,63 +261,60 @@ impl Gallery {
                             )),
                         ),
                 )
-                .child(Divider)
                 .child(
                     div()
                         .flex()
                         .items_center()
                         .justify_between()
-                        .child(Button::new("lang", lang).ghost().on_click(cx.listener(
-                            |s, _, _, cx| {
-                                s.en = !s.en;
-                                cx.notify()
-                            },
-                        )))
+                        .child(
+                            // Its label, not its hover shape, meets the column edge.
+                            div()
+                                .ml(px(-14.))
+                                .child(Button::new("lang", lang).ghost().on_click(cx.listener(
+                                    |s, _, _, cx| {
+                                        s.en = !s.en;
+                                        cx.notify()
+                                    },
+                                ))),
+                        )
                         .child(
                             div()
                                 .text_size(CAPTION)
                                 .text_color(t.secondary)
-                                .child("v0.1"),
+                                .child(concat!("v", env!("CARGO_PKG_VERSION"))),
                         ),
                 ),
         )
     }
-    fn header(&self, cx: &mut Context<Self>) -> Div {
+    fn header(&self, w: &Window, cx: &mut Context<Self>) -> Div {
         let t = cx.theme();
         let (cn, en, _) = PAGES[self.page];
-        let title = self.s(cn, en);
         div()
+            .relative()
             .flex()
             .flex_none()
             .items_center()
             .justify_between()
-            .h(px(77.))
+            .h(px(60.))
+            .pr(px(if cfg!(windows) { 132. } else { 14. }))
             .child(
                 div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(3.))
-                    .child(
-                        div()
-                            .text_size(px(22.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(title),
-                    )
-                    .child(
-                        div()
-                            .text_size(CAPTION)
-                            .text_color(t.secondary)
-                            .child(self.s(
-                                "交互陈列   /   GPUI 原生组件",
-                                "Interactive gallery   /   Native GPUI",
-                            )),
-                    ),
+                    .absolute()
+                    .inset_0()
+                    .window_control_area(WindowControlArea::Drag),
+            )
+            .child(
+                div()
+                    .text_size(px(20.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(self.s(cn, en)),
             )
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(12.))
+                    .gap(px(8.))
+                    .occlude()
                     .child(
                         IconButton::new("reset", self.s("重置示例", "Reset examples"), I::Reset)
                             .on_click(cx.listener(|s, _, _, cx| s.reset(cx))),
@@ -337,7 +332,81 @@ impl Gallery {
                         }),
                     ),
             )
+            .when(cfg!(windows), |v| v.child(self.caption(w, t)))
     }
+    /// Windows hit-tests these as the system buttons, Snap Layouts included.
+    fn caption(&self, w: &Window, t: Theme) -> Div {
+        let line = |width: f32, height: f32| div().w(px(width)).h(px(height));
+        let button = |id, name: &'static str, area, glyph: AnyElement| {
+            let close = matches!(area, WindowControlArea::Close);
+            div()
+                .id(id)
+                .role(Role::Button)
+                .aria_label(name)
+                .w(px(38.))
+                .h(px(30.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(8.))
+                .hover(move |s| {
+                    s.bg(if close {
+                        t.danger.opacity(0.22)
+                    } else {
+                        t.fill_hover
+                    })
+                })
+                .window_control_area(area)
+                .child(glyph)
+        };
+        let full = w.is_maximized();
+        div()
+            .absolute()
+            .top(px(15.))
+            .right(px(0.))
+            .flex()
+            .occlude()
+            .child(button(
+                "minimize",
+                self.s("最小化", "Minimize"),
+                WindowControlArea::Min,
+                line(10., 1.).bg(t.secondary).into_any_element(),
+            ))
+            .child(button(
+                "maximize",
+                if full {
+                    self.s("还原", "Restore")
+                } else {
+                    self.s("最大化", "Maximize")
+                },
+                WindowControlArea::Max,
+                line(if full { 8. } else { 10. }, if full { 8. } else { 10. })
+                    .border_1()
+                    .rounded(px(2.))
+                    .border_color(t.secondary)
+                    .into_any_element(),
+            ))
+            .child(button(
+                "close-window",
+                self.s("关闭", "Close"),
+                WindowControlArea::Close,
+                Icon::new(I::Close).small().into_any_element(),
+            ))
+    }
+}
+
+/// The first installed face with real weights. Microsoft YaHei only has a bold.
+fn family(cx: &App) -> SharedString {
+    let names = cx.text_system().all_font_names();
+    ["Noto Sans SC", "MiSans", "HarmonyOS Sans SC", "PingFang SC"]
+        .into_iter()
+        .find(|want| names.iter().any(|name| name == want))
+        .unwrap_or(if cfg!(windows) {
+            "Microsoft YaHei UI"
+        } else {
+            "system-ui"
+        })
+        .into()
 }
 
 impl Render for Gallery {
@@ -348,108 +417,109 @@ impl Render for Gallery {
             self.move_panel(self.offset, w);
         }
         let body = div()
-            .w_full()
+            .flex_1()
+            .min_w_0()
             .h_full()
             .flex()
             .flex_col()
-            .pl(px(21.))
-            .pr(px(7.))
-            .child(div().pr(px(14.)).flex_none().child(self.header(cx)))
+            .pl(px(20.))
+            .pr(px(8.))
+            .child(self.header(w, cx))
             .child(
                 div().min_h_0().flex_1().child(
                     ScrollArea::new(("page", self.page), self.s("陈列内容", "Gallery content"))
                         .child(self.content(cx).pb(px(20.))),
                 ),
             );
-        let side = div().w(px(184.)).h_full().flex_none().child(
-            Panel::new(self.material)
-                .expanded()
-                .frost(0.48 + 0.48 * self.frost)
-                .child(
-                    div()
-                        .id("side-scroll")
-                        .size_full()
-                        .overflow_y_scroll()
-                        .child(
-                            div()
-                                .w_full()
-                                .h_full()
-                                .min_h(px(450.))
-                                .child(self.sidebar(compact, cx)),
-                        ),
-                ),
-        );
+        let side = div()
+            .w(px(188.))
+            .h_full()
+            .flex_none()
+            .p(px(8.))
+            .pr_0()
+            .child(
+                Panel::new(self.material)
+                    .expanded()
+                    .frost(0.40 + 0.5 * self.frost)
+                    .child(
+                        div()
+                            .id("side-scroll")
+                            .size_full()
+                            .overflow_y_scroll()
+                            .child(
+                                div()
+                                    .w_full()
+                                    .h_full()
+                                    .min_h(px(424.))
+                                    .child(self.sidebar(compact, cx)),
+                            ),
+                    ),
+            );
         let mut view = focus_scope(&self.focus, false)
             .size_full()
             .relative()
             .overflow_hidden()
-            .font_family(if cfg!(windows) {
-                "Microsoft YaHei UI"
-            } else {
-                "system-ui"
-            })
+            .font_family(self.family.clone())
             .text_size(BODY)
             .text_color(t.text)
             .bg(t.canvas)
             .child(
-                div().absolute().inset_0().child(
-                    HydrangeaGarden::new("garden")
-                        .paused(self.pause)
-                        .density(if self.page == 6 { 0.7 } else { 0. })
-                        .activity(if self.loading || self.dialog || self.pop.is_some() {
-                            0.72
-                        } else {
-                            0.
-                        })
-                        .strength(if self.page == 7 { 0.93 } else { 0.68 }),
-                ),
-            )
-            .child(
+                // The window's light sits behind the navigation and fades out
+                // before the first line of text.
                 div()
-                    .relative()
-                    .size_full()
-                    .flex()
-                    .p(px(12.))
-                    .gap(px(10.))
-                    .child(side)
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .bottom_0()
+                    .w(px(212.))
                     .child(
-                        div().flex_1().h_full().min_w_0().child(
-                            Panel::new(self.material)
-                                .expanded()
-                                .frost(0.62 + 0.35 * self.frost)
-                                .child(body),
-                        ),
+                        HydrangeaGarden::new("garden")
+                            .paused(self.pause)
+                            .feather(Edges {
+                                right: px(44.),
+                                ..Default::default()
+                            })
+                            .activity(if self.loading || self.dialog || self.pop.is_some() {
+                                0.6
+                            } else {
+                                0.
+                            })
+                            .strength(0.9),
                     ),
-            );
+            )
+            .child(div().relative().size_full().flex().child(side).child(body));
         if self.dialog {
-            view = view.child(Dialog::new(
-                "dialog",
-                self.s("清空模拟记录？", "Clear the demo history?"),
-                self.s(
-                    "只重置本次陈列的运行次数，其他控件会保留当前值。",
-                    "Only the run counter changes. The controls keep their values.",
-                ),
-                self.s("清空记录", "Clear history"),
-                self.s("取消", "Cancel"),
-                cx.listener(|s, ok: &bool, _, cx| {
-                    s.dialog = false;
-                    if *ok {
-                        s.runs = 0;
-                        s.fraction = 0.;
-                        s.epoch += 1;
-                        s.loading = false;
-                    }
-                    s.message = Some(
+            view = view.child(
+                Dialog::new(
+                    "dialog",
+                    self.s("清空模拟记录？", "Clear the demo history?"),
+                    self.s(
+                        "只重置本次陈列的运行次数，其他控件会保留当前值。",
+                        "Only the run counter changes. The controls keep their values.",
+                    ),
+                    self.s("清空记录", "Clear history"),
+                    self.s("取消", "Cancel"),
+                    cx.listener(|s, ok: &bool, _, cx| {
+                        s.dialog = false;
                         if *ok {
-                            s.s("记录已清空", "History cleared")
-                        } else {
-                            s.s("已取消", "Cancelled")
+                            s.runs = 0;
+                            s.fraction = 0.;
+                            s.epoch += 1;
+                            s.loading = false;
                         }
-                        .into(),
-                    );
-                    cx.notify();
-                }),
-            ));
+                        s.message = Some(
+                            if *ok {
+                                s.s("记录已清空", "History cleared")
+                            } else {
+                                s.s("已取消", "Cancelled")
+                            }
+                            .into(),
+                        );
+                        cx.notify();
+                    }),
+                )
+                .destructive(),
+            );
         }
         if let Some(at) = self.pop {
             let title = self.s("快速外观设置", "Quick appearance");
@@ -473,7 +543,7 @@ fn logo() -> impl IntoElement {
     canvas(
         |_, _, _| {},
         |b, _, w, _| {
-            let colors = [0x398fcf, 0x7194e2, 0x877ddd, 0xc388c2, 0x63bcdf];
+            let colors = [0x2f97e6, 0x6b8cf0, 0x8a78ee, 0xd77fcb, 0x5cc4ee];
             for (y, row) in [
                 "..110..", ".40112.", "0402022", "4122213", "0223133", ".12233.", "..132..",
             ]
@@ -484,17 +554,17 @@ fn logo() -> impl IntoElement {
                     if v == b'.' {
                         continue;
                     }
-                    let pos = b.origin + point(px(x as f32 * 4.2), px(y as f32 * 4.2));
+                    let pos = b.origin + point(px(x as f32 * 3.6), px(y as f32 * 3.6));
                     w.paint_quad(
                         fill(
-                            Bounds::new(pos, size(px(3.72), px(3.72))),
+                            Bounds::new(pos, size(px(3.), px(3.))),
                             rgb(colors[(v - b'0') as usize]),
                         )
-                        .corner_radii(px(0.6)),
+                        .corner_radii(px(0.7)),
                     );
                 }
             }
         },
     )
-    .size(px(29.))
+    .size(px(25.))
 }

@@ -14,11 +14,11 @@ pub fn pair(left: impl IntoElement, right: impl IntoElement) -> Div {
     div()
         .flex()
         .w_full()
-        .items_start()
         .flex_wrap()
         .gap(px(14.))
-        .child(div().flex_1().min_w(px(288.)).child(left))
-        .child(div().flex_1().min_w(px(288.)).child(right))
+        // Neighbours share a height, whichever has more to say.
+        .child(div().flex().flex_1().min_w(px(288.)).child(left))
+        .child(div().flex().flex_1().min_w(px(288.)).child(right))
 }
 pub fn note(text: impl Into<SharedString>, t: Theme) -> Div {
     div()
@@ -26,13 +26,11 @@ pub fn note(text: impl Into<SharedString>, t: Theme) -> Div {
         .text_size(CONTROL)
         .child(text.into())
 }
-pub fn title(icon: IconName, name: &'static str) -> Div {
-    line().child(Icon::new(icon)).child(
-        div()
-            .text_size(px(15.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .child(name),
-    )
+pub fn title(name: &'static str) -> Div {
+    div()
+        .text_size(px(14.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(name)
 }
 impl Gallery {
     fn primary(&self, cx: &mut Context<Self>) -> Button {
@@ -99,7 +97,7 @@ impl Gallery {
         div()
             .flex()
             .items_center()
-            .gap(px(7.))
+            .gap(px(12.))
             .text_size(CONTROL)
             .child(name)
             .child(
@@ -118,7 +116,9 @@ impl Gallery {
             )
             .child(
                 div()
-                    .w(px(37.))
+                    .w(px(32.))
+                    .flex()
+                    .justify_end()
                     .child(format!("{}%", (self.frost * 100.).round() as i32)),
             )
     }
@@ -200,9 +200,9 @@ impl Gallery {
     }
     pub fn move_panel(&mut self, pos: Point<Pixels>, w: &Window) {
         let large = self.page == 7;
-        let width = if large { 369. } else { 320. };
-        let dx = ((w.viewport_size().width.as_f32() - width - 286.) * 0.5).max(0.);
-        let dy = if large { 48. } else { 31. };
+        let width = if large { 380. } else { 340. };
+        let dx = ((w.viewport_size().width.as_f32() - width - 252.) * 0.5).max(0.);
+        let dy = if large { 62. } else { 40. };
         self.offset = point(
             px(pos.x.as_f32().clamp(-dx, dx)),
             px(pos.y.as_f32().clamp(-dy, dy)),
@@ -211,14 +211,29 @@ impl Gallery {
     fn sample(&self, cx: &mut Context<Self>, large: bool) -> Div {
         let t = cx.theme();
         let drag_name = self.s("移动玻璃面板", "Move glass panel");
-        let grip = title(I::Palette, self.s("表面材质", "Surface"))
+        let grip = div()
             .id("grip")
+            .absolute()
+            .top_0()
+            .left_0()
+            .right_0()
+            .h(px(20.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(
+                div()
+                    .w(px(30.))
+                    .h(px(4.))
+                    .rounded(px(2.))
+                    .bg(t.text.opacity(0.22)),
+            )
             .tab_index(0)
             .role(Role::Button)
             .aria_label(drag_name)
             .debug_selector(|| drag_name.to_string())
-            .rounded(RADIUS)
-            .border_1()
+            .rounded(PANEL)
+            .border_2()
             .border_color(gpui::transparent_black())
             .focus_visible(move |s| s.border_color(t.focus))
             .cursor(if self.grab.is_some() {
@@ -247,24 +262,32 @@ impl Gallery {
                 cx.notify();
             }));
         let inner = stack()
-            .gap(px(10.))
-            .p(px(17.))
-            .w(px(if large { 369. } else { 320. }))
-            .child(across().child(grip).child(self.material_mode(cx)))
+            .relative()
+            .gap(px(12.))
+            .p(px(18.))
+            .pt(px(24.))
+            .w(px(if large { 380. } else { 340. }))
+            .child(grip)
+            .child(
+                across()
+                    .child(title(self.s("表面材质", "Surface")))
+                    .child(self.material_mode(cx)),
+            )
             .child(self.frost_control(cx));
         let garden = HydrangeaGarden::new("sample")
             .paused(self.pause)
+            .feather(Edges {
+                top: px(26.),
+                right: px(64.),
+                bottom: px(44.),
+                left: px(64.),
+            })
             .strength(1.);
         div()
             .w_full()
             .relative()
-            .h(px(if large { 217. } else { 183. }))
+            .h(px(if large { 260. } else { 214. }))
             .flex_none()
-            .rounded(PANEL)
-            .bg(t.canvas)
-            .border_1()
-            .border_color(t.stroke)
-            .overflow_hidden()
             .flex()
             .items_center()
             .justify_center()
@@ -274,7 +297,12 @@ impl Gallery {
                     .relative()
                     .left(self.offset.x)
                     .top(self.offset.y)
-                    .child(Panel::new(self.material).frost(self.frost).child(inner)),
+                    .child(
+                        Panel::new(self.material)
+                            .lifted()
+                            .frost(self.frost)
+                            .child(inner),
+                    ),
             )
             .when_some(self.grab, |el, grab| {
                 let drag = cx.listener(move |s, e: &MouseMoveEvent, w, cx| {
@@ -316,7 +344,7 @@ impl Gallery {
     fn overview(&self, cx: &mut Context<Self>) -> Div {
         let t = cx.theme();
         let controls = Group::new()
-            .child(title(I::Sliders, self.s("交互控件", "Controls")))
+            .child(title(self.s("交互控件", "Controls")))
             .child(Row::new(self.s("运行方式", "Run mode")).child(self.segment(cx)))
             .child(Row::new(self.s("完成后通知", "Notify when done")).child(self.notify_switch(cx)))
             .child(Row::new(self.s("并行数量", "Parallel tasks")).child(self.count(cx)))
@@ -325,7 +353,7 @@ impl Gallery {
         let info = Group::new()
             .child(
                 across()
-                    .child(title(I::Palette, self.s("主题与状态", "Color & status")))
+                    .child(title(self.s("主题与状态", "Color & status")))
                     .child(Badge::new(self.color(t.accent)).tone(Tone::Info)),
             )
             .child(self.swatches(cx, false))
@@ -377,17 +405,8 @@ impl Gallery {
                 t,
             )));
         stack()
-            .child(pair(controls, info))
-            .child(
-                across()
-                    .child(title(I::Eye, self.s("玻璃预览", "Glass preview")))
-                    .child(
-                        Button::new("lab", self.s("进入光影实验室", "Open glass lab"))
-                            .ghost()
-                            .on_click(cx.listener(|s, _, _, cx| s.activate(7, cx))),
-                    ),
-            )
             .child(self.sample(cx, false))
+            .child(pair(controls, info))
     }
     pub fn content(&self, cx: &mut Context<Self>) -> Div {
         let t = cx.theme();
@@ -396,7 +415,7 @@ impl Gallery {
             1 => stack()
                 .child(
                     Group::new()
-                        .child(title(I::Play, self.s("按钮", "Button")))
+                        .child(title(self.s("按钮", "Button")))
                         .child(
                             line()
                                 .child(self.primary(cx))
@@ -451,7 +470,7 @@ impl Gallery {
                 )
                 .child(pair(
                     Group::new()
-                        .child(title(I::Star, self.s("图标与提示", "Icons & tooltips")))
+                        .child(title(self.s("图标与提示", "Icons & tooltips")))
                         .child(
                             line()
                                 .child(self.favorite(cx))
@@ -479,7 +498,7 @@ impl Gallery {
                             t,
                         )),
                     Group::new()
-                        .child(title(I::Keyboard, self.s("键盘导航", "Keyboard")))
+                        .child(title(self.s("键盘导航", "Keyboard")))
                         .child(
                             line()
                                 .child(Keycap::new("Tab"))
@@ -494,8 +513,7 @@ impl Gallery {
                 ))
                 .child(
                     Group::new()
-                        .compact()
-                        .child(title(I::Sidebar, self.s("导航项", "Navigation")))
+.child(title(self.s("导航项", "Navigation")))
                         .child(pair(
                             NavItem::new(
                                 "complete",
@@ -512,7 +530,7 @@ impl Gallery {
             2 => stack()
                 .child(pair(
                     Group::new()
-                        .child(title(I::Sliders, self.s("开关与复选", "Toggles")))
+                        .child(title(self.s("开关与复选", "Toggles")))
                         .child(
                             Row::new(self.s("完成后通知", "Notify when done"))
                                 .child(self.notify_switch(cx)),
@@ -534,7 +552,7 @@ impl Gallery {
                                 })),
                         ),
                     Group::new()
-                        .child(title(I::Dot, self.s("范围与数值", "Ranges")))
+                        .child(title(self.s("范围与数值", "Ranges")))
                         .child(Row::new(self.s("运行方式", "Mode")).child(self.segment(cx)))
                         .child(Row::new(self.s("数量", "Quantity")).child(self.count(cx)))
                         .child(
@@ -559,7 +577,7 @@ impl Gallery {
             3 => stack()
                 .child(
                     Group::new()
-                        .child(title(I::Window, self.s("表单分组", "Form group")))
+                        .child(title(self.s("表单分组", "Form group")))
                         .child(
                             Row::new(self.s("保存范围", "Scope"))
                                 .detail(self.s(
@@ -579,7 +597,7 @@ impl Gallery {
                 )
                 .child(
                     Group::new()
-                        .child(title(I::File, self.s("字段外壳", "Field shell")))
+                        .child(title(self.s("字段外壳", "Field shell")))
                         .child(
                             Field::new(self.s("保存摘要", "Summary"))
                                 .when(!self.checked, |b| {
@@ -607,7 +625,7 @@ impl Gallery {
                     Group::new()
                         .child(
                             across()
-                                .child(title(I::Palette, self.s("像素花园", "Pixel garden")))
+                                .child(title(self.s("像素花园", "Pixel garden")))
                                 .child(
                                     Button::new(
                                         "pause",
@@ -627,8 +645,8 @@ impl Gallery {
                         )
                         .child(note(
                             self.s(
-                                "拖动「表面材质」或用方向键移动面板，观察边缘折射。按 Home 居中。",
-                                "Drag Surface or use the arrow keys to inspect the rim. Home centers the panel.",
+                                "拖住面板顶部的横条，或用方向键移动，观察边缘折射。按 Home 居中。",
+                                "Drag the bar on top of the panel, or use the arrow keys. Home centers it.",
                             ),
                             t,
                         ))
@@ -657,7 +675,7 @@ impl Gallery {
         Group::new()
             .child(
                 across()
-                    .child(title(I::Palette, self.s("强调色", "Accent")))
+                    .child(title(self.s("强调色", "Accent")))
                     .child(Badge::new(self.color(t.accent)).tone(Tone::Info)),
             )
             .child(self.swatches(cx, true))
@@ -686,32 +704,27 @@ impl Gallery {
             .child(
                 Group::new()
                     .child(
-                        across()
-                            .child(title(I::Alert, self.s("通知栏", "Notice")))
-                            .child(
-                                Segmented::new(
-                                    "severity",
-                                    self.s("提示类型", "Severity"),
-                                    labels,
-                                    self.status,
-                                )
-                                .on_change(cx.listener(
-                                    |s, i: &usize, _, cx| {
-                                        s.status = *i;
-                                        cx.notify()
-                                    },
-                                )),
-                            ),
+                        across().child(title(self.s("通知栏", "Notice"))).child(
+                            Segmented::new(
+                                "severity",
+                                self.s("提示类型", "Severity"),
+                                labels,
+                                self.status,
+                            )
+                            .on_change(cx.listener(
+                                |s, i: &usize, _, cx| {
+                                    s.status = *i;
+                                    cx.notify()
+                                },
+                            )),
+                        ),
                     )
                     .child(Notice::new(messages[self.status], tones[self.status]))
                     .child(badges),
             )
             .child(pair(
                 Group::new()
-                    .child(title(
-                        I::Activity,
-                        self.s("进度与等待", "Progress & loading"),
-                    ))
+                    .child(title(self.s("进度与等待", "Progress & loading")))
                     .child(
                         across()
                             .child(Spinner::new())
@@ -729,7 +742,7 @@ impl Gallery {
                                 cx.notify()
                             })),
                     )
-                    .child(self.primary(cx)),
+                    .child(line().child(self.primary(cx))),
                 Group::new().child(
                     EmptyState::new(
                         I::Inbox,
@@ -760,7 +773,7 @@ impl Gallery {
         stack()
             .child(
                 Group::new()
-                    .child(title(I::More, self.s("菜单与选择器", "Menu & select")))
+                    .child(title(self.s("菜单与选择器", "Menu & select")))
                     .child(
                         Row::new(self.s("命令菜单", "Commands"))
                             .detail(self.s(
@@ -823,7 +836,7 @@ impl Gallery {
             )
             .child(pair(
                 Group::new()
-                    .child(title(I::Palette, self.s("弹出面板", "Popover")))
+                    .child(title(self.s("弹出面板", "Popover")))
                     .child(note(
                         self.s(
                             "调整主题和磨砂，点击外部收起",
@@ -842,7 +855,7 @@ impl Gallery {
                         ),
                     ),
                 Group::new()
-                    .child(title(I::Window, self.s("确认对话框", "Dialog")))
+                    .child(title(self.s("确认对话框", "Dialog")))
                     .child(note(
                         self.s(
                             "按 Esc 取消，Tab 在弹窗内移动",
@@ -881,14 +894,14 @@ impl Gallery {
                 Group::new()
                     .child(
                         across()
-                            .child(title(I::Star, self.s("内置图标", "Built-in icons")))
+                            .child(title(self.s("内置图标", "Built-in icons")))
                             .child(Badge::new(format!("Hugeicons  ·  {}", I::ALL.len()))),
                     )
                     .child(grid),
             )
             .child(
                 Group::new()
-                    .child(title(I::Eye, self.s("尺寸预览", "Preview")))
+                    .child(title(self.s("尺寸预览", "Preview")))
                     .child(
                         line()
                             .gap(px(18.))

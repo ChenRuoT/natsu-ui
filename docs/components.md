@@ -1,4 +1,4 @@
-# Natsu UI 0.1 组件索引
+# Natsu UI 0.2 组件索引
 
 [交互陈列源码](../examples/gallery/pages.rs) · [运行和测试](../proof/README.md) · [原生设计与历史样稿](design.zh-CN.md) · [研究资料](references/README.md) · [第五轮架构草案](study-5.md)
 
@@ -13,10 +13,10 @@
 | 当前页、已完成步骤 | `NavItem::new(id, label, icon).selected(active)` | completed 增加勾号，disabled 接收原因。 |
 | 就地生效的开关 | [Switch](../src/choice.rs) · `Switch::new(id, label, on)` | on_change 传回布尔值。滑块运动中短暂透光。 |
 | 表单选择 | `Checkbox::new(id, label, on).mixed()` | 去掉 mixed 即为普通两态。部分选择后激活会请求全选。 |
-| 少量互斥选项 | `Segmented::new(id, label, items, index)` | 选中项进入 Tab 顺序，方向键环选，Home / End 跳转。 |
+| 少量互斥选项 | `Segmented::new(id, label, items, index)` | 选中项进入 Tab 顺序，方向键环选，Home / End 跳转。切换时选中片滑到新位置。 |
 | 整数 | `Stepper::new(id, value, 1..=8, less, more)` | 两端自动禁用。传入范围内的值。 |
-| 配色 | `Swatches::new(id, items, accent)` | items 为配色与本地化名称的二元组，选中标记有勾号。 |
-| 连续值 | [Slider](../src/slider.rs) · `Slider::new(id, label, fraction)` | 0 到 1。按下拖动，方向键每步 5%，Home / End 取端点。只读用 Progress。 |
+| 配色 | `Swatches::new(id, items, accent)` | items 为配色与本地化名称的二元组，选中项外圈有色环，与色块之间留白。 |
+| 连续值 | [Slider](../src/slider.rs) · `Slider::new(id, label, fraction)` | 0 到 1。按住时旋钮变成镜片，可拖动，方向键每步 5%，Home / End 取端点。只读用 Progress。 |
 | 组织一组设置 | [Group](../src/display.rs) · `Group::new().child(row)` | 默认留白或 compact。 |
 | 标签与控件配对 | `Row::new(label).detail(help).child(control)` | 宽度不足时换行。 |
 | 输入外壳 | `Field::new(label).hint(help).child(editor)` | error 显示错误。编辑、选区、输入法、剪贴板由宿主编辑器负责。 |
@@ -31,12 +31,12 @@
 | 等待 | `Spinner::new()` | 减少动效或窗口失活时静止，搭配状态文字。 |
 | 图形 | [Icon](../src/assets.rs) · `Icon::new(IconName::Play)` | small、默认、large。内置 35 枚，宿主资源用 custom。 |
 | 解释操作 | `Tooltip::new(label).shortcut(key)` | 在 GPUI 的 tooltip 回调内用 cx.new 构建视图。 |
-| 玻璃容器 | [Panel](../src/material.rs) · `Panel::new(Material::Liquid).frost(amount).child(body)` | 默认随内容，expanded 填满父盒。透明度与模糊量随 frost 变化，文本最后单独绘制。 |
+| 玻璃容器 | [Panel](../src/material.rs) · `Panel::new(Material::Liquid).frost(amount).child(body)` | 默认随内容，expanded 填满父盒。lifted 带投影，留给浮层和可移动的面板。flush 去掉折射边，适合贴边的整片。透明度与模糊量随 frost 变化。 |
 | 设置浮层 | [Popover](../src/overlay.rs) · `Popover::new(id, at, title, dismiss).child(body).done(label)` | at 为窗口坐标。点击外部、Esc 或完成返回焦点，宿主移除浮层。 |
-| 执行命令 | `natsu_ui::Menu::new(id, label, items)` | on_select 返回原始索引。submenu(index, items, callback) 打开一级子菜单。右方向键进入，左方向键返回。 |
+| 执行命令 | `natsu_ui::Menu::new(id, label, items)` | 列表挂在按钮下方。鼠标与方向键共用高亮。on_select 返回原始索引。submenu(index, items, callback) 打开一级子菜单。右方向键进入，左方向键返回。 |
 | 选一个值 | `Select::new(id, label, items, index)` | on_change 返回原始索引。与 Menu 均支持 filterable，接受单字符按键和退格。适合键入英文筛选，未提供完整输入法编辑。 |
-| 模态确认 | `Dialog::new(id, title, detail, accept, cancel, resolve)` | resolve 接收布尔值。Tab 循环，Esc 取消。宿主负责决定是否继续。 |
-| 装饰底景 | [HydrangeaGarden](../src/garden/mod.rs) · `HydrangeaGarden::new(id).paused(paused)` | 固定格子，亮度和颜色缓变。strength、density、activity 均为归一化输入。密度和忙碌度由宿主提供。 |
+| 模态确认 | `Dialog::new(id, title, detail, accept, cancel, resolve)` | resolve 接收布尔值。Tab 循环，Esc 取消。不可撤销的操作加 destructive，确认按钮变红。 |
+| 装饰底景 | [HydrangeaGarden](../src/garden/mod.rs) · `HydrangeaGarden::new(id).paused(paused)` | 固定格子，亮度决定颜色和大小，深浅模式各有一套颜料。feather 让光从各边淡出，正文下方应淡到零。strength、density、activity 均为归一化输入。密度和忙碌度由宿主提供。 |
 
 ## 接入步骤
 
@@ -71,6 +71,8 @@ Group::new()
 
 ## 材质和兼容性
 
+- 玻璃只用于侧栏、工具栏和浮层，正文分组用 Group。不要在玻璃上再叠玻璃。
+- 控件靠 `fill`、`fill_hover`、`fill_pressed` 区分状态。自定义控件请沿用这三档，不另加描边。
 - 默认功能集只绘制实色。开启 `glass` 需要 Natsu 的 `backdrop_blur_marker`。Windows 支持磨砂，macOS 保留磨砂调用路径，Linux 在这版使用实色。
 - `liquid` 包含 `glass`。Windows 宿主的 `[patch.crates-io]` 还要指向[本库的 Windows 后端](../vendor/gpui-pre-windows/)。宿主仍用原版 Natsu 后端时只能获得磨砂。建议只开 `glass` 以准确反映可用能力。resolve 根据编译配置判断，无法检查宿主是否替换了着色器。
 - `Material::Solid.install(cx)` 将所有面板、浮层及交互中的镜片一起限制为实色，磨砂和液态可用同一入口恢复。具体组件可以要求更低等级。

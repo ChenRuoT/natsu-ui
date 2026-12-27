@@ -179,6 +179,7 @@ pub struct Icon {
     path: SharedString,
     tint: Option<Hsla>,
     size: f32,
+    turned: bool,
 }
 impl Icon {
     pub fn new(name: IconName) -> Self {
@@ -189,6 +190,7 @@ impl Icon {
             path: path.into(),
             tint: None,
             size: 16.,
+            turned: false,
         }
     }
     pub fn small(mut self) -> Self {
@@ -197,6 +199,11 @@ impl Icon {
     }
     pub fn large(mut self) -> Self {
         self.size = 21.;
+        self
+    }
+    /// A quarter turn back, e.g. a down chevron that points into a submenu.
+    pub(crate) fn turned(mut self) -> Self {
+        self.turned = true;
         self
     }
     pub(crate) fn ink(mut self, ink: Hsla) -> Self {
@@ -210,6 +217,11 @@ impl RenderOnce for Icon {
             .path(self.path)
             .flex_none()
             .size(px(self.size))
+            .when(self.turned, |icon| {
+                icon.with_transformation(gpui::Transformation::rotate(gpui::radians(
+                    -std::f32::consts::FRAC_PI_2,
+                )))
+            })
             .text_color(self.tint.unwrap_or(cx.theme().text))
     }
 }

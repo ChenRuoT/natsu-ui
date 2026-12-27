@@ -1293,8 +1293,14 @@ cbuffer BackdropParams: register(b2) {
     // The scratch textures grow to fit, so the snapshot fills only their
     // top-left corner.
     float2 backdrop_texture_size;
-    // Natsu UI: optical rim width and displacement, in device pixels.
+    // Natsu UI: bezel width and refraction travel, in device pixels.
     float2 backdrop_lens;
+    // Natsu UI: the body colour, straight alpha. The glass pass lays it down
+    // itself, so the rim can stay clearer than the middle.
+    float4 backdrop_tint;
+    // Natsu UI: saturation of the backdrop, rim light, shadow reach in device
+    // pixels, and whether this quad is glass at all.
+    float4 backdrop_glass;
 };
 
 Texture2D<float4> t_backdrop_original: register(t2);
@@ -1347,36 +1353,93 @@ float4 backdrop_composite_vertex(uint vertex_id: SV_VertexID): SV_Position {
     return backdrop_position(vertex_id);
 }
 
+// Natsu UI: signed distance to the glass, and the outward normal at `p`.
+float backdrop_distance(float2 p, out float2 normal) {
+    float2 half_size = backdrop_bounds_size * 0.5;
+    float2 from_center = p - (backdrop_bounds_origin + half_size);
+    float2 corner = abs(from_center) - half_size + backdrop_corner_radius;
+    float2 axis = max(corner, float2(0., 0.));
+    if (max(corner.x, corner.y) <= 0.)
+        axis = corner.x > corner.y ? float2(1., 0.) : float2(0., 1.);
+    normal = axis / max(length(axis), .0001)
+        * float2(from_center.x < 0. ? -1. : 1., from_center.y < 0. ? -1. : 1.);
+    return length(max(corner, float2(0., 0.))) + min(max(corner.x, corner.y), 0.)
+        - backdrop_corner_radius;
+}
+
+// Natsu UI: a soft drop shadow that exists only outside the glass. A shadow
+// drawn under translucent material would be frosted with it and turn grey.
+float4 backdrop_shadow(float4 below, float2 p) {
+    float reach = backdrop_glass.z;
+    if (reach <= 0.) return below;
+    float2 unused;
+    float near_edge = backdrop_distance(p - float2(0., reach * .04), unused);
+    float far_edge = backdrop_distance(p - float2(0., reach * .30), unused);
+    float contact = 1. / (1. + exp(min(near_edge / (reach * .035), 40.)));
+    float ambient = 1. / (1. + exp(min(far_edge / (reach * .185), 40.)));
+    float body = dot(backdrop_tint.rgb, float3(.299, .587, .114));
+    float a = saturate((contact * .10 + ambient * .17) * lerp(3., 1., body));
+    return float4(below.rgb * (1. - a) + float3(.035, .055, .10) * a, below.a + a * (1. - below.a));
+}
+
+// Natsu UI: light entering a convex squircle bezel from straight above. Snell's
+// law with n = 1.5 gives how far the ray lands inside its entry point.
+float backdrop_bend(float slope) {
+    float s4 = slope * slope;
+    s4 *= s4;
+    float steep = slope * slope * slope / pow(max(1. - s4, .015), .75);
+    float entry = atan(steep);
+    return tan(entry - asin(sin(entry) / 1.5));
+}
+
 // Writes the blurred backdrop inside the rounded bounds, keeping the original
 // pixels outside so the antialiased corner blends into what was there.
 float4 backdrop_composite_fragment(float4 position: SV_Position): SV_Target {
     float2 local = position.xy - backdrop_region_origin;
-    float4 soft = backdrop_gaussian(t_backdrop_horizontal, local, float2(0., 1.));
     int2 pixel = int2(clamp(local, float2(0., 0.), backdrop_region_size - 1.));
     float4 sharp = t_backdrop_original.Load(int3(pixel, 0));
-    float2 half_size = backdrop_bounds_size * 0.5;
-    float2 corner = abs(position.xy - (backdrop_bounds_origin + half_size)) - half_size
-        + backdrop_corner_radius;
-    float distance = length(max(corner, float2(0., 0.))) + min(max(corner.x, corner.y), 0.)
-        - backdrop_corner_radius;
-    // Natsu UI: the rounded box gradient gives the outward normal even
-    // through a corner. Only the curved part refracts the original scene.
-    if (backdrop_lens.x > 0. && distance > -backdrop_lens.x && distance < .5) {
-        float2 axis = max(corner, float2(0., 0.));
-        if (max(corner.x, corner.y) <= 0.)
-            axis = corner.x > corner.y ? float2(1., 0.) : float2(0., 1.);
-        float2 n = axis / max(length(axis), .0001)
-                  * sign(position.xy - (backdrop_bounds_origin + half_size));
-        float slope = saturate(1. + distance / backdrop_lens.x);
-        float bend = 1. - sqrt(saturate(1. - slope * slope));
-        float2 ray = local + n * (backdrop_lens.y * bend);
-        float4 sample_color = backdrop_sample(t_backdrop_original, ray);
-        soft = lerp(soft, sample_color, smoothstep(0., .72, slope) * .88);
-        // Restrict reflection to the outer lip. Preserve premultiplied alpha.
-        float glint = saturate(dot(n,float2(-.52,-.85)));
-        soft.rgb = lerp(soft.rgb, soft.aaa, .31 * glint * smoothstep(.76,1.,slope));
+    float2 n;
+    float distance = backdrop_distance(position.xy, n);
+    if (backdrop_glass.w <= 0.) {
+        float4 frosted = backdrop_gaussian(t_backdrop_horizontal, local, float2(0., 1.));
+        return lerp(sharp, frosted, saturate(0.5 - distance));
     }
-    return lerp(sharp, soft, saturate(0.5 - distance));
+    float4 outside = distance > -.5 ? backdrop_shadow(sharp, position.xy) : sharp;
+    if (distance >= .5) return outside;
+
+    float4 body = backdrop_gaussian(t_backdrop_horizontal, local, float2(0., 1.));
+    float slope = backdrop_lens.x > 0. ? saturate(1. + distance / backdrop_lens.x) : 0.;
+    if (slope > 0.) {
+        // Red bends a little less than blue, which only shows at the very lip.
+        float2 ray = -n * backdrop_lens.y * backdrop_bend(slope);
+        float4 clear = backdrop_sample(t_backdrop_original, local + ray);
+        clear.r = backdrop_sample(t_backdrop_original, local + ray * .96).r;
+        clear.b = backdrop_sample(t_backdrop_original, local + ray * 1.05).b;
+        // Milky glass scatters at the rim too. By the time a dialog covers what
+        // is behind it, no crisp scrap of that text is left along the edge.
+        float clarity = 1. - smoothstep(.45, .80, backdrop_tint.a);
+        body = lerp(body, clear, smoothstep(0., .62, slope) * clarity);
+    }
+    // Averaging greys the backdrop. Give the colour back before tinting it.
+    float grey = dot(body.rgb, float3(.299, .587, .114));
+    body.rgb = clamp(grey + (body.rgb - grey) * backdrop_glass.x, 0., max(body.a, .0001));
+    float cover = backdrop_tint.a * (1. - .34 * smoothstep(.15, 1., slope));
+    body = float4(body.rgb * (1. - cover) + backdrop_tint.rgb * cover,
+                  body.a + cover * (1. - body.a));
+
+    // One device pixel of light follows the edge. It is brightest where the
+    // edge faces up and never crosses the face of the glass.
+    if (backdrop_glass.y > 0.) {
+        float up = dot(n, float2(-.34, -.94));
+        float lip = smoothstep(-1.9, -.7, distance);
+        float glow = lip * (.26 + .74 * saturate(up) + .20 * saturate(-up))
+            + .13 * slope * slope * saturate(up);
+        body.rgb = lerp(body.rgb, body.aaa, saturate(glow * backdrop_glass.y));
+    }
+    // Break up banding: a wide blur on a pale tint spans only a few levels.
+    float noise = frac(52.9829189 * frac(dot(floor(position.xy), float2(.06711056, .00583715))));
+    body.rgb = saturate(body.rgb + (noise - .5) / 255.);
+    return lerp(outside, body, saturate(0.5 - distance));
 }
 
 /*

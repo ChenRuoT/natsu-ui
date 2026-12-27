@@ -1,8 +1,9 @@
 //! Soft ambient lighting on a fixed lattice, with no application dependencies.
 mod field;
-use crate::display::unit;
+use crate::{ActiveTheme, Mode, display::unit};
 use gpui::{
-    App, Bounds, ElementId, Pixels, Point, Rgba, Window, canvas, fill, point, prelude::*, px, size,
+    App, Bounds, Edges, ElementId, Pixels, Point, Rgba, Window, canvas, fill, point, prelude::*,
+    px, size,
 };
 use std::{
     cell::RefCell,
@@ -29,14 +30,21 @@ impl Frame {
             pending: false,
         }
     }
-    fn paint(&mut self, b: Bounds<Pixels>, w: &mut Window, playing: bool, strength: f32) {
+    fn paint(&mut self, b: Bounds<Pixels>, w: &mut Window, look: Look) {
+        let Look {
+            playing,
+            strength,
+            night,
+            feather,
+        } = look;
+        self.field.set_night(night);
         let scale = w.scale_factor();
         let cell = if b.size.width >= px(1500.) && b.size.height >= px(820.) {
-            18.
+            15.
         } else if b.size.width >= px(920.) && b.size.height >= px(600.) {
-            14.
+            12.
         } else {
-            10.
+            9.
         };
         let pitch = (cell * scale).round().max(4.) / scale;
         let dims = (
@@ -48,6 +56,7 @@ impl Frame {
         }
         if self.dims != dims {
             self.field.inset = dims.0 > dims.1 * 2;
+            self.field.upright = dims.1 > dims.0 * 2;
             self.field.resize(dims.0, dims.1, 0);
             if self.dims == (0, 0) {
                 self.field.settle();
@@ -78,24 +87,56 @@ impl Frame {
             self.last = None;
             self.field.leave();
         }
-        let side = px(pitch - (1.45 * scale).round() / scale);
         let cols = self.field.columns();
+        let (wide, high) = (b.size.width.as_f32(), b.size.height.as_f32());
         for (i, c) in self.field.pixels().as_chunks::<4>().0.iter().enumerate() {
-            let alpha = c[3] as f32 / 255. * strength;
-            if alpha < 0.018 {
+            let (x, y) = ((i % cols) as f32 * pitch, (i / cols) as f32 * pitch);
+            let (cx, cy) = (x + pitch * 0.5, y + pitch * 0.5);
+            let edge = ramp(cy, feather.top)
+                * ramp(wide - cx, feather.right)
+                * ramp(high - cy, feather.bottom)
+                * ramp(cx, feather.left);
+            let light = c[3] as f32 / 255. * edge;
+            let alpha = light * strength;
+            if alpha < 0.02 {
                 continue;
             }
-            let origin =
-                b.origin + point(px((i % cols) as f32 * pitch), px((i / cols) as f32 * pitch));
+            // Brightness sets the size of a cell too: a petal fills its square,
+            // the open lattice shrinks to dots and the page shows between them.
+            let grown = light * light * (3. - 2. * light);
+            let side = ((pitch * (0.20 + 0.68 * grown)) * scale).round().max(1.) / scale;
+            let inset = ((pitch - side) * 0.5 * scale).round() / scale;
+            let origin = b.origin + point(px(x + inset), px(y + inset));
             let color = Rgba {
                 r: c[0] as f32 / 255.,
                 g: c[1] as f32 / 255.,
                 b: c[2] as f32 / 255.,
                 a: alpha,
             };
-            w.paint_quad(fill(Bounds::new(origin, size(side, side)), color).corner_radii(px(1.35)));
+            w.paint_quad(
+                fill(Bounds::new(origin, size(px(side), px(side))), color)
+                    .corner_radii(px(side * 0.2)),
+            );
         }
     }
+}
+
+#[derive(Clone, Copy)]
+struct Look {
+    playing: bool,
+    strength: f32,
+    night: bool,
+    feather: Edges<Pixels>,
+}
+
+/// Eased 0 to 1 over the first `reach` of `distance`. No reach is a hard edge.
+fn ramp(distance: f32, reach: Pixels) -> f32 {
+    let reach = reach.as_f32();
+    if reach <= 0. {
+        return 1.;
+    }
+    let t = (distance / reach).clamp(0., 1.);
+    t * t * (3. - 2. * t)
 }
 
 /// Use one garden per window. Density and activity are normalized host signals.
@@ -106,6 +147,7 @@ pub struct HydrangeaGarden {
     strength: f32,
     density: f32,
     busy: f32,
+    feather: Edges<Pixels>,
 }
 impl HydrangeaGarden {
     pub fn new(id: impl Into<ElementId>) -> Self {
@@ -115,6 +157,7 @@ impl HydrangeaGarden {
             strength: 0.78,
             density: 0.,
             busy: 0.,
+            feather: Edges::default(),
         }
     }
     pub fn paused(mut self, value: bool) -> Self {
@@ -131,6 +174,11 @@ impl HydrangeaGarden {
     }
     pub fn activity(mut self, x: f32) -> Self {
         self.busy = unit(x);
+        self
+    }
+    /// Dissolve the light into the page over this distance from each edge.
+    pub fn feather(mut self, edges: Edges<Pixels>) -> Self {
+        self.feather = edges;
         self
     }
     fn effective(&self) -> f32 {
@@ -157,9 +205,15 @@ impl RenderOnce for HydrangeaGarden {
             })
             .detach();
         }
+        let look = Look {
+            playing,
+            strength: power,
+            night: cx.theme().mode == Mode::Dark,
+            feather: self.feather,
+        };
         canvas(
             |_, _, _| {},
-            move |b, _, w, _| data.borrow_mut().paint(b, w, playing, power),
+            move |b, _, w, _| data.borrow_mut().paint(b, w, look),
         )
         .size_full()
     }
@@ -172,5 +226,12 @@ mod tests {
         let scene = || HydrangeaGarden::new("scene");
         assert!(scene().activity(1.).density(1.).effective() < scene().density(1.).effective());
         assert!(scene().density(1.).effective() < scene().effective());
+    }
+    #[test]
+    fn feather_dissolves_only_the_requested_edge() {
+        assert_eq!(ramp(0., px(0.)), 1.);
+        assert_eq!(ramp(0., px(40.)), 0.);
+        assert_eq!(ramp(40., px(40.)), 1.);
+        assert!(ramp(10., px(40.)) < ramp(20., px(40.)));
     }
 }

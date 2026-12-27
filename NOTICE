@@ -9,8 +9,8 @@ Copyright 2022 - 2025 Zed Industries, Inc.
 https://github.com/zed-industries/zed
 See licenses/GPUI-APACHE.txt (Apache-2.0).
 vendor/gpui-pre-windows includes Natsu and Monocode changes from the revision
-above and an additional Natsu UI refraction pass in directx_renderer.rs
-and shaders.hlsl. Source of the base Windows and platform patches:
+above and an additional Natsu UI glass pass (refraction, tint, edge light
+and shadow) in directx_renderer.rs and shaders.hlsl. Source of the base Windows and platform patches:
 https://github.com/ChenRuoT/natsu/tree/c96ba351498a8c0320fbda7601de02cf9b9611af/vendor
 
 Hugeicons Stroke Rounded subset from @hugeicons/core-free-icons 4.3.0

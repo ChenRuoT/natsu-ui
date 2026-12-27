@@ -159,7 +159,8 @@ fn one_material_setting_caps_all_surfaces(cx: &mut TestAppContext) {
             for q in w.painted_quads() {
                 if gpui::backdrop_blur_sigma(&q).is_some() {
                     blur += 1;
-                    if q.border_style == gpui::BorderStyle::Dashed {
+                    // The glass pass reads the width of the curved rim from here.
+                    if q.border_style == gpui::BorderStyle::Dashed && q.border_widths.top.0 > 0. {
                         sharp += 1;
                     }
                 }
@@ -225,4 +226,57 @@ fn scroll_thumb_and_keys_reach_endpoints(cx: &mut TestAppContext) {
     v.simulate_keystrokes("home");
     paint(v);
     assert_eq!(v.debug_bounds("First").unwrap(), first);
+}
+
+struct Picker(usize);
+impl Render for Picker {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div().size_full().p(px(40.)).flex().child(
+            Select::new("pick", "Scope", ["File", "Folder", "Project"], self.0).on_change(
+                cx.listener(|s, i: &usize, _, cx| {
+                    s.0 = *i;
+                    cx.notify()
+                }),
+            ),
+        )
+    }
+}
+#[gpui::test]
+fn a_list_hangs_from_its_trigger_and_keeps_one_highlight(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let (ui, v) = cx.add_window_view(|_, _| Picker(0));
+    let paint = |v: &mut gpui::VisualTestContext| {
+        v.update(|w, cx| w.draw(cx).clear(cx));
+        v.run_until_parked();
+    };
+    paint(v);
+    let trigger = v.debug_bounds("Scope").unwrap();
+    let mut places = vec![];
+    for corner in [
+        trigger.origin + point(px(3.), px(3.)),
+        trigger.bottom_right() - point(px(3.), px(3.)),
+    ] {
+        v.simulate_click(corner, Default::default());
+        paint(v);
+        places.push(v.debug_bounds("Folder").unwrap());
+        v.simulate_keystrokes("escape");
+        paint(v);
+    }
+    assert_eq!(places[0], places[1], "the pointer does not place the list");
+    assert!(places[0].top() > trigger.bottom());
+    assert!((places[0].left() - trigger.left()).abs() < px(8.));
+
+    // Pointing moves the highlight the keys use. Resting there does not pin it.
+    v.simulate_click(trigger.center(), Default::default());
+    paint(v);
+    let over = v.debug_bounds("Folder").unwrap().center();
+    v.simulate_mouse_move(over, None, Default::default());
+    paint(v);
+    v.simulate_keystrokes("down");
+    paint(v);
+    v.simulate_mouse_move(over, None, Default::default());
+    paint(v);
+    v.simulate_keystrokes("enter");
+    paint(v);
+    assert_eq!(ui.read_with(v, |s, _| s.0), 2);
 }

@@ -1,9 +1,30 @@
-//! Controlled GPU readback. Both materials draw over the very same lattice.
+//! Controlled GPU readback. Every frame draws over the very same lattice, so a
+//! changed pixel can only come from the one property that differs.
 use gpui::{prelude::*, *};
 use natsu_ui::*;
-struct Probe(Material);
+
+const WINDOW: (f32, f32) = (456., 258.);
+const GLASS: (f32, f32) = (300., 150.);
+/// Logical width of the curved rim, as in `Panel`.
+const RIM: f32 = 13.;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Scene {
+    Bare,
+    Panel(Material),
+    Flush,
+    Lifted(Material),
+}
+struct Probe(Scene);
 impl Render for Probe {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let panel = |material| Panel::new(material).frost(0.24);
+        let glass = match self.0 {
+            Scene::Bare => None,
+            Scene::Panel(material) => Some(panel(material)),
+            Scene::Flush => Some(panel(Material::Liquid).flush()),
+            Scene::Lifted(material) => Some(panel(material).lifted()),
+        };
         div()
             .size_full()
             .flex()
@@ -35,24 +56,56 @@ impl Render for Probe {
                 .inset_0()
                 .size_full(),
             )
-            .child(
-                Panel::new(self.0).frost(0.24).child(
+            .children(glass.map(|panel| {
+                panel.child(
                     div()
-                        .w(px(300.))
-                        .h(px(150.))
+                        .w(px(GLASS.0))
+                        .h(px(GLASS.1))
                         .flex()
                         .items_center()
                         .justify_center()
                         .text_color(rgb(0x10253c))
                         .child("Natsu   /   Glass"),
-                ),
-            )
+                )
+            }))
     }
 }
+
+struct Frame {
+    width: u32,
+    height: u32,
+    pixels: Vec<[u8; 4]>,
+}
+
+/// Pixels that differ between two frames: interior, rim, and outside.
+fn compare(a: &Frame, b: &Frame) -> [usize; 3] {
+    let (w, h) = (a.width as usize, a.height as usize);
+    let mut found = [0; 3];
+    for (i, (p, q)) in a.pixels.iter().zip(&b.pixels).enumerate() {
+        if p == q {
+            continue;
+        }
+        let (x, y) = (i % w, i / w);
+        // Distance to the rounded edge in logical pixels, negative inside.
+        let radius = PANEL.as_f32();
+        let dx = ((x as f32 + 0.5) / w as f32 - 0.5).abs() * WINDOW.0 - GLASS.0 / 2. + radius;
+        let dy = ((y as f32 + 0.5) / h as f32 - 0.5).abs() * WINDOW.1 - GLASS.1 / 2. + radius;
+        let edge = dx.max(0.).hypot(dy.max(0.)) + dx.max(dy).min(0.) - radius;
+        found[if edge < -(RIM + 1.) {
+            0
+        } else if edge <= 1. {
+            1
+        } else {
+            2
+        }] += 1;
+    }
+    found
+}
+
 fn main() {
     std::fs::create_dir_all("proof").unwrap();
     Application::with_platform(gpui_platform::current_platform(false)).run(|cx| {
-        let dims = size(px(456.), px(258.));
+        let dims = size(px(WINDOW.0), px(WINDOW.1));
         let h = cx
             .open_window(
                 WindowOptions {
@@ -60,7 +113,7 @@ fn main() {
                     focus: false,
                     ..Default::default()
                 },
-                |_, cx| cx.new(|_| Probe(Material::Solid)),
+                |_, cx| cx.new(|_| Probe(Scene::Bare)),
             )
             .unwrap();
         let raw: AnyWindowHandle = h.into();
@@ -77,10 +130,9 @@ fn main() {
                     break;
                 }
             }
-            let mut images = vec![];
-            for kind in [Material::Solid, Material::Frosted, Material::Liquid] {
+            let mut shoot = |scene: Scene| {
                 h.update(cx, |view, _, cx| {
-                    view.0 = kind;
+                    view.0 = scene;
                     cx.notify();
                 })
                 .unwrap();
@@ -91,32 +143,42 @@ fn main() {
                     })
                     .unwrap();
                 assert!(image.width() >= 450);
-                image.save(format!("proof/{kind:?}.png")).unwrap();
-                images.push(image);
-            }
-            let (w, h) = images[2].dimensions();
-            let mut rim = 0;
-            let mut inner = 0;
-            let mut outside = 0;
-            for (x, y, p) in images[2].enumerate_pixels() {
-                if p == images[1].get_pixel(x, y) {
-                    continue;
+                if let Scene::Panel(kind) = scene {
+                    image.save(format!("proof/{kind:?}.png")).unwrap();
                 }
-                let dx = (x as f32 / w as f32 - 0.5).abs() * 456. - 150.;
-                let dy = (y as f32 / h as f32 - 0.5).abs() * 258. - 75.;
-                if dx.max(dy) < -10. {
-                    inner += 1;
-                } else if dx.max(dy) > 2. {
-                    outside += 1;
-                } else {
-                    rim += 1;
+                Frame {
+                    width: image.width(),
+                    height: image.height(),
+                    pixels: image.pixels().map(|p| p.0).collect(),
                 }
-            }
-            println!("{w} x {h}, changed pixels: rim={rim} interior={inner} outside={outside}");
+            };
+            let bare = shoot(Scene::Bare);
+            let solid = shoot(Scene::Panel(Material::Solid));
+            let frosted = shoot(Scene::Panel(Material::Frosted));
+            let liquid = shoot(Scene::Panel(Material::Liquid));
+            let flush = shoot(Scene::Flush);
+            println!("{} x {}  [interior, rim, outside]", bare.width, bare.height);
+
+            let spill = compare(&bare, &liquid);
+            println!("glass against no glass      {spill:?}");
+            assert_eq!(spill[2], 0, "glass must not touch what lies beside it");
+            assert!(spill[0] > 1000);
+
             if Material::Liquid.resolve() == Material::Liquid {
-                assert!(rim > 300 && inner == 0 && outside == 0);
-            } else {
-                assert_eq!(rim + inner + outside, 0);
+                let bend = compare(&flush, &liquid);
+                println!("curved rim against flat     {bend:?}");
+                assert!(bend[1] > 300 && bend[0] == 0 && bend[2] == 0);
+                for (name, kind, rest) in [
+                    ("frosted", Material::Frosted, &frosted),
+                    ("liquid", Material::Liquid, &liquid),
+                ] {
+                    let shade = compare(rest, &shoot(Scene::Lifted(kind)));
+                    println!("{name:<8} lifted, at rest   {shade:?}");
+                    assert!(shade[2] > 1000, "a lifted panel casts a shadow");
+                    assert_eq!(shade[0], 0, "which never shows through the panel");
+                }
+            } else if Material::Frosted.resolve() == Material::Solid {
+                assert_eq!(compare(&solid, &frosted), [0; 3]);
             }
             cx.update(|cx| cx.quit());
         })

@@ -16,6 +16,15 @@ const PIGMENTS: [[f32; 9]; 5] = [
     [109., 71., 126., 216., 160., 222., 252., 222., 244.],
     [126., 73., 111., 242., 160., 191., 255., 231., 228.],
 ];
+// On a pale page light reads as colour, not brightness. A cell starts as a
+// tint of the page and deepens, where at night it starts dark and brightens.
+const DAYLIGHT: [[f32; 9]; 5] = [
+    [186., 222., 250., 104., 184., 246., 44., 142., 230.],
+    [196., 212., 250., 130., 160., 242., 86., 114., 228.],
+    [212., 206., 252., 160., 146., 242., 122., 102., 226.],
+    [238., 204., 238., 214., 146., 218., 188., 102., 196.],
+    [250., 208., 220., 244., 154., 184., 230., 108., 150.],
+];
 const MAX_HUE: f32 = (PIGMENTS.len() - 1) as f32;
 const HUES: usize = (PIGMENTS.len() - 1) * HUE_STEPS + 1;
 
@@ -99,15 +108,15 @@ struct Ramp {
     ambient: Vec<u8>,
 }
 
-fn build_ramp() -> Ramp {
+fn build_ramp(pigments: &[[f32; 9]; 5]) -> Ramp {
     let mut ramp = vec![0u8; HUES * LEVELS * 4];
     let mut ambient = vec![0u8; HUES * 3];
-    let max = PIGMENTS.len() - 1;
+    let max = pigments.len() - 1;
     for h in 0..HUES {
         let position = h as f32 / HUE_STEPS as f32;
         let base = (position.floor() as usize).min(max - 1);
-        let low = PIGMENTS[base];
-        let high = PIGMENTS[(position.floor() as usize + 1).min(max)];
+        let low = pigments[base];
+        let high = pigments[(position.floor() as usize + 1).min(max)];
         let blend = position - base as f32;
         let pigment: [f32; 9] = std::array::from_fn(|i| low[i] + (high[i] - low[i]) * blend);
         for level in 0..LEVELS {
@@ -138,6 +147,7 @@ fn build_ramp() -> Ramp {
 pub(crate) struct Garden {
     seed: u32,
     pub(crate) inset: bool,
+    pub(crate) upright: bool,
     columns: usize,
     rows: usize,
     clear_rows: f32,
@@ -167,6 +177,7 @@ pub(crate) struct Garden {
     gusts: [f32; 2],
     dice: Dice,
     ramp: Ramp,
+    night: bool,
     order: Vec<usize>,
     placed: Vec<[f32; 7]>,
 }
@@ -176,6 +187,7 @@ impl Garden {
         Self {
             seed,
             inset: false,
+            upright: false,
             columns: 0,
             rows: 0,
             clear_rows: 0.,
@@ -200,12 +212,23 @@ impl Garden {
             touched: 0.,
             gusts: [0.; 2],
             dice: Dice(seed ^ 0x9e3779b9),
-            ramp: build_ramp(),
+            ramp: build_ramp(&PIGMENTS),
+            night: true,
             order: Vec::new(),
             placed: Vec::new(),
         }
     }
 
+    /// Chooses the pigments for a dark or a pale page.
+    pub(crate) fn set_night(&mut self, night: bool) {
+        if self.night != night {
+            self.night = night;
+            self.ramp = build_ramp(if night { &PIGMENTS } else { &DAYLIGHT });
+            if !self.pixels.is_empty() {
+                self.compose(false);
+            }
+        }
+    }
     pub(crate) fn columns(&self) -> usize {
         self.columns
     }
@@ -278,13 +301,20 @@ impl Garden {
         self.wind_span = self.along(cols, 0.) - self.wind_from;
 
         let scale = 40f32.max(rows_f.min(cols * 0.62));
-        let narrow = (64. - cols).max(0.) * 0.3;
+        // Beside a column of text the flowers make way. A sidebar is the way.
+        let narrow = if self.upright {
+            0.
+        } else {
+            (64. - cols).max(0.) * 0.3
+        };
         let mut pick = Dice(self.seed);
         let mut heads = Vec::with_capacity(BEDS.len());
         for (index, [fx, fy, size, gain]) in BEDS.into_iter().enumerate() {
             // A short strip has less space at the perimeter than a window.
             let fx = if self.inset && index >= 8 {
-                0.5 + (fx - 0.5) * 0.64
+                0.5 + (fx - 0.5) * 0.46
+            } else if self.upright && index >= 8 {
+                0.5 + (fx - 0.5) * 0.55
             } else {
                 fx
             };
