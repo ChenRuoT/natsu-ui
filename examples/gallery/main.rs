@@ -5,6 +5,7 @@ mod app;
 mod browse;
 mod floating;
 mod forms;
+mod measure;
 mod pages;
 #[cfg(test)]
 mod tests;
@@ -130,7 +131,9 @@ fn pointer(w: &mut Window, cx: &mut App, at: Point<Pixels>, down: bool, up: bool
 
 fn main() {
     let mut args = std::env::args_os().skip(1);
-    let capture = (args.next().as_deref() == Some(std::ffi::OsStr::new("--capture")))
+    let mode = args.next();
+    let measure = mode.as_deref() == Some(std::ffi::OsStr::new("--measure"));
+    let capture = (measure || mode.as_deref() == Some(std::ffi::OsStr::new("--capture")))
         .then(|| std::path::PathBuf::from(args.next().unwrap_or_else(|| "proof".into())));
     // Optional: one group (light, dark, lower, lower-dark, compact), then comma-separated frames.
     // Separate groups can run side by side.
@@ -146,7 +149,7 @@ fn main() {
         group.as_deref().is_none_or(|g| g == label)
             && frames.as_ref().is_none_or(|list| list.contains(&i))
     };
-    if let Some(dir) = capture.clone() {
+    if let Some(dir) = capture.clone().filter(|_| !measure) {
         std::fs::create_dir_all(&dir).unwrap();
         std::panic::set_hook(Box::new(move |p| {
             let _ = std::fs::write(
@@ -158,7 +161,9 @@ fn main() {
     Application::with_platform(gpui_platform::current_platform(false))
         .with_assets(natsu_ui::Assets)
         .run(move |cx| {
-            Theme::glacier(Mode::Light).install(cx);
+            Theme::glacier(Mode::Light)
+                .with_face(Face::installed(cx)[0])
+                .install(cx);
             // A hidden Win32 window can still be marked active. Keep the
             // field and spinner stationary across visual regression runs.
             if capture.is_some() {
@@ -220,8 +225,11 @@ fn main() {
                         break;
                     }
                 }
+                if measure {
+                    return measure::run(h, dir, cx).await;
+                }
                 for (mode, label) in [(Mode::Light, "light"), (Mode::Dark, "dark")] {
-                    cx.update(|cx| Theme::glacier(mode).install(cx));
+                    cx.update(|cx| cx.theme().with_mode(mode).install(cx));
                     for i in (0..FRAMES).filter(|i| wants(label, *i)) {
                         h.update(cx, |s, w, cx| stage(s, i, w, cx)).unwrap();
                         let image = raw
@@ -259,7 +267,7 @@ fn main() {
                 }
                 // The rest of the pages that do not fit.
                 for (mode, label) in [(Mode::Light, "lower"), (Mode::Dark, "lower-dark")] {
-                    cx.update(|cx| Theme::glacier(mode).install(cx));
+                    cx.update(|cx| cx.theme().with_mode(mode).install(cx));
                     for i in (0..PAGES.len()).filter(|i| wants(label, *i)) {
                         h.update(cx, |s, w, cx| stage(s, i, w, cx)).unwrap();
                         let image = raw
@@ -279,11 +287,43 @@ fn main() {
                         image.save(dir.join(format!("{label}-{i}.png"))).unwrap();
                     }
                 }
+                // Asked for by name only: every garden with an accent it suits,
+                // then every typeface, which depends on the computer.
+                if wants("looks", 0) && !wants("light", 0) {
+                    let base = cx.update(|cx| cx.theme());
+                    let suits = |b: &Bloom| Accent::ALL.into_iter().find(|a| a.bloom() == *b);
+                    let mut looks = vec![];
+                    for (i, b) in Bloom::ALL.iter().enumerate() {
+                        for (mode, label) in [(Mode::Light, "light"), (Mode::Dark, "dark")] {
+                            let t = base.with_mode(mode).with_bloom(*b);
+                            let t = t.with_accent(suits(b).unwrap_or_default());
+                            looks.push((format!("bloom-{i}-{label}"), t, Page::Lab));
+                        }
+                    }
+                    let faces = cx.update(|cx| Face::installed(cx));
+                    for (i, f) in faces.into_iter().enumerate() {
+                        let t = base.with_mode(Mode::Light).with_face(f);
+                        looks.push((format!("face-{i}"), t, Page::Text));
+                    }
+                    for (name, t, page) in looks {
+                        cx.update(|cx| t.install(cx));
+                        h.update(cx, |s, w, cx| stage(s, page as usize, w, cx))
+                            .unwrap();
+                        let image = raw
+                            .update(cx, |_, w, cx| {
+                                pointer(w, cx, point(px(-90.), px(-90.)), false, false);
+                                w.draw(cx).clear(cx);
+                                w.render_to_image().unwrap()
+                            })
+                            .unwrap();
+                        image.save(dir.join(format!("{name}.png"))).unwrap();
+                    }
+                }
                 // Asked for by name only: timing makes these differ on every run.
                 if wants("motion", 0) && !wants("light", 0) {
                     cx.update(|cx| {
                         cx.set_reduce_motion(false);
-                        Theme::glacier(Mode::Light).install(cx)
+                        cx.theme().with_mode(Mode::Light).install(cx)
                     });
                     for (name, page, at) in [
                         ("segment", Page::Selection, point(px(944.), px(129.))),
@@ -332,6 +372,13 @@ fn main() {
                         break;
                     }
                 }
+                // The garden keeps the shape of its first frame. Without this one
+                // it depends on whether the system asked for a frame already.
+                raw.update(cx, |_, w, cx| {
+                    pointer(w, cx, point(px(-90.), px(-90.)), false, false);
+                    w.draw(cx).clear(cx);
+                })
+                .unwrap();
                 for i in (0..PAGES.len()).filter(|i| wants("compact", *i)) {
                     h.update(cx, |s, w, cx| {
                         s.activate(PAGES[i].0, cx);
@@ -343,6 +390,7 @@ fn main() {
                     .unwrap();
                     let image = raw
                         .update(cx, |_, w, cx| {
+                            pointer(w, cx, point(px(-90.), px(-90.)), false, false);
                             w.draw(cx).clear(cx);
                             w.render_to_image().unwrap()
                         })

@@ -2,7 +2,10 @@
 //! skeleton. Drawing these at the rate of the screen would repaint the whole
 //! window up to 240 times a second for as long as they show. Short transitions
 //! still ask for every frame.
-use gpui::{App, EntityId, Global, Window, WindowId};
+use gpui::{
+    AnyElement, App, Entity, EntityId, Global, Render, StyleRefinement, Window, WindowId, div,
+    prelude::*,
+};
 use std::{
     collections::{HashMap, HashSet, hash_map::Entry},
     sync::OnceLock,
@@ -57,6 +60,22 @@ pub(crate) fn again(wait: Duration, w: &mut Window, cx: &mut App) {
         })
     })
     .detach();
+}
+
+/// A part of the window that keeps its drawing until it is notified, whatever
+/// moves around it. It fills its parent. Everything it shows has to come from
+/// `view` or from something `view` observes.
+///
+/// GPUI leaves retained drawings out of the accessibility tree. While a screen
+/// reader or another client reads that tree, this draws every time instead.
+pub fn retained<V: Render>(view: &Entity<V>, w: &Window) -> AnyElement {
+    let view = view.clone();
+    if w.is_a11y_active() {
+        div().size_full().child(view).into_any_element()
+    } else {
+        view.cached(StyleRefinement::default().size_full())
+            .into_any_element()
+    }
 }
 
 /// One clock for everything in a loop, so it stays in step.

@@ -1,11 +1,13 @@
 //! Soft ambient lighting on a fixed lattice, with no application dependencies.
+mod bloom;
 mod field;
 use crate::{ActiveTheme, Mode, beat, display::unit};
+pub use bloom::Bloom;
 #[cfg(test)]
-pub(crate) use field::pigments;
+pub(crate) use bloom::reachable;
 use gpui::{
-    App, Bounds, Edges, ElementId, Pixels, Point, Rgba, Window, canvas, fill, point, prelude::*,
-    px, size,
+    App, Bounds, Context, Edges, ElementId, Pixels, Point, Rgba, Window, canvas, fill, point,
+    prelude::*, px, size,
 };
 use std::{cell::RefCell, rc::Rc, time::Instant};
 
@@ -15,6 +17,8 @@ struct Frame {
     last: Option<Instant>,
     at: Point<Pixels>,
     moved: Instant,
+    /// How much of the light each column keeps at the sides.
+    fade: Vec<f32>,
 }
 impl Frame {
     fn create() -> Self {
@@ -24,6 +28,7 @@ impl Frame {
             last: None,
             at: point(px(-1.), px(-1.)),
             moved: Instant::now(),
+            fade: Vec::new(),
         }
     }
     fn paint(&mut self, b: Bounds<Pixels>, w: &mut Window, look: Look) {
@@ -31,9 +36,10 @@ impl Frame {
             playing,
             strength,
             night,
+            bloom,
             feather,
         } = look;
-        self.field.set_night(night);
+        self.field.dye(bloom, night);
         let scale = w.scale_factor();
         let cell = if b.size.width >= px(1500.) && b.size.height >= px(820.) {
             15.
@@ -85,35 +91,43 @@ impl Frame {
         }
         let cols = self.field.columns();
         let (wide, high) = (b.size.width.as_f32(), b.size.height.as_f32());
-        for (i, c) in self.field.pixels().as_chunks::<4>().0.iter().enumerate() {
-            let (x, y) = ((i % cols) as f32 * pitch, (i / cols) as f32 * pitch);
-            let (cx, cy) = (x + pitch * 0.5, y + pitch * 0.5);
-            let edge = ramp(cy, feather.top)
-                * ramp(wide - cx, feather.right)
-                * ramp(high - cy, feather.bottom)
-                * ramp(cx, feather.left);
-            let light = c[3] as f32 / 255. * edge;
-            let alpha = light * strength;
-            if alpha < 0.02 {
-                continue;
+        let middle = |i: usize| (i as f32 + 0.5) * pitch;
+        self.fade.clear();
+        self.fade.extend(
+            (0..cols)
+                .map(|i| ramp(wide - middle(i), feather.right) * ramp(middle(i), feather.left)),
+        );
+        // Cells never overlap. One layer spares GPUI from sorting thousands of
+        // them into place, which cost more than everything else here.
+        w.paint_layer(b, |w| {
+            for (y, row) in self.field.pixels().chunks_exact(cols * 4).enumerate() {
+                let fade = ramp(middle(y), feather.top) * ramp(high - middle(y), feather.bottom);
+                for (x, c) in row.as_chunks::<4>().0.iter().enumerate() {
+                    let light = c[3] as f32 / 255. * (fade * self.fade[x]);
+                    let alpha = light * strength;
+                    if alpha < 0.02 {
+                        continue;
+                    }
+                    // Brightness sets the size of a cell too: a petal fills its
+                    // square, the open lattice shrinks to dots and the page
+                    // shows between them.
+                    let grown = light * light * (3. - 2. * light);
+                    let side = ((pitch * (0.20 + 0.68 * grown)) * scale).round().max(1.) / scale;
+                    let inset = ((pitch - side) * 0.5 * scale).round() / scale;
+                    let at = point(px(x as f32 * pitch + inset), px(y as f32 * pitch + inset));
+                    let color = Rgba {
+                        r: c[0] as f32 / 255.,
+                        g: c[1] as f32 / 255.,
+                        b: c[2] as f32 / 255.,
+                        a: alpha,
+                    };
+                    w.paint_quad(
+                        fill(Bounds::new(b.origin + at, size(px(side), px(side))), color)
+                            .corner_radii(px(side * 0.2)),
+                    );
+                }
             }
-            // Brightness sets the size of a cell too: a petal fills its square,
-            // the open lattice shrinks to dots and the page shows between them.
-            let grown = light * light * (3. - 2. * light);
-            let side = ((pitch * (0.20 + 0.68 * grown)) * scale).round().max(1.) / scale;
-            let inset = ((pitch - side) * 0.5 * scale).round() / scale;
-            let origin = b.origin + point(px(x + inset), px(y + inset));
-            let color = Rgba {
-                r: c[0] as f32 / 255.,
-                g: c[1] as f32 / 255.,
-                b: c[2] as f32 / 255.,
-                a: alpha,
-            };
-            w.paint_quad(
-                fill(Bounds::new(origin, size(px(side), px(side))), color)
-                    .corner_radii(px(side * 0.2)),
-            );
-        }
+        });
     }
 }
 
@@ -122,6 +136,7 @@ struct Look {
     playing: bool,
     strength: f32,
     night: bool,
+    bloom: Bloom,
     feather: Edges<Pixels>,
 }
 
@@ -136,69 +151,109 @@ fn ramp(distance: f32, reach: Pixels) -> f32 {
 }
 
 /// Use one garden per window. Density and activity are normalized host signals.
+/// It redraws by itself. Put what lies on top in a [`retained`](crate::retained)
+/// view to leave that alone meanwhile.
 #[derive(IntoElement)]
 pub struct HydrangeaGarden {
     id: ElementId,
+    setup: Setup,
+}
+#[derive(Clone, Copy)]
+struct Setup {
     playing: bool,
     strength: f32,
     density: f32,
     busy: f32,
+    bloom: Option<Bloom>,
     feather: Edges<Pixels>,
 }
 impl HydrangeaGarden {
     pub fn new(id: impl Into<ElementId>) -> Self {
         Self {
             id: id.into(),
-            playing: true,
-            strength: 0.78,
-            density: 0.,
-            busy: 0.,
-            feather: Edges::default(),
+            setup: Setup {
+                playing: true,
+                strength: 0.78,
+                density: 0.,
+                busy: 0.,
+                bloom: None,
+                feather: Edges::default(),
+            },
         }
     }
     pub fn paused(mut self, value: bool) -> Self {
-        self.playing = !value;
+        self.setup.playing = !value;
         self
     }
     pub fn strength(mut self, x: f32) -> Self {
-        self.strength = unit(x);
+        self.setup.strength = unit(x);
         self
     }
     pub fn density(mut self, x: f32) -> Self {
-        self.density = unit(x);
+        self.setup.density = unit(x);
         self
     }
     pub fn activity(mut self, x: f32) -> Self {
-        self.busy = unit(x);
+        self.setup.busy = unit(x);
+        self
+    }
+    /// Colours other than those of the theme.
+    pub fn bloom(mut self, bloom: Bloom) -> Self {
+        self.setup.bloom = Some(bloom);
         self
     }
     /// Dissolve the light into the page over this distance from each edge.
     pub fn feather(mut self, edges: Edges<Pixels>) -> Self {
-        self.feather = edges;
+        self.setup.feather = edges;
         self
     }
+}
+impl Setup {
     fn effective(&self) -> f32 {
         self.strength * (1. - 0.68 * self.density) * (1. - 0.71 * self.busy)
     }
 }
 impl RenderOnce for HydrangeaGarden {
     fn render(self, w: &mut Window, cx: &mut App) -> impl IntoElement {
-        let power = self.effective();
-        let playing = self.playing && !cx.reduce_motion() && w.is_window_active() && power > 0.;
-        let state = w.use_keyed_state(self.id, cx, |_, _| Rc::new(RefCell::new(Frame::create())));
-        let data = state.read(cx).clone();
+        // Keyed state redraws the view around it when it changes. The garden is
+        // one step further in, so its beats stay its own.
+        let live = w
+            .use_keyed_state(self.id, cx, |_, cx| {
+                cx.new(|_| Live {
+                    setup: self.setup,
+                    frame: Rc::new(RefCell::new(Frame::create())),
+                })
+            })
+            .read(cx)
+            .clone();
+        live.update(cx, |live, _| live.setup = self.setup);
+        live
+    }
+}
+struct Live {
+    setup: Setup,
+    frame: Rc<RefCell<Frame>>,
+}
+impl Render for Live {
+    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let power = self.setup.effective();
+        let playing =
+            self.setup.playing && !cx.reduce_motion() && w.is_window_active() && power > 0.;
         if playing {
             beat::again(beat::DRIFT, w, cx);
         }
+        let t = cx.theme();
         let look = Look {
             playing,
             strength: power,
-            night: cx.theme().mode == Mode::Dark,
-            feather: self.feather,
+            night: t.mode == Mode::Dark,
+            bloom: self.setup.bloom.unwrap_or(t.bloom),
+            feather: self.setup.feather,
         };
+        let frame = self.frame.clone();
         canvas(
             |_, _, _| {},
-            move |b, _, w, _| data.borrow_mut().paint(b, w, look),
+            move |b, _, w, _| frame.borrow_mut().paint(b, w, look),
         )
         .size_full()
     }
@@ -209,8 +264,11 @@ mod tests {
     #[test]
     fn attenuation() {
         let scene = || HydrangeaGarden::new("scene");
-        assert!(scene().activity(1.).density(1.).effective() < scene().density(1.).effective());
-        assert!(scene().density(1.).effective() < scene().effective());
+        assert!(
+            scene().activity(1.).density(1.).setup.effective()
+                < scene().density(1.).setup.effective()
+        );
+        assert!(scene().density(1.).setup.effective() < scene().setup.effective());
     }
     #[test]
     fn feather_dissolves_only_the_requested_edge() {

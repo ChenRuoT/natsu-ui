@@ -29,9 +29,9 @@ pub const PAGES: [(Page, &str, &str, I); 12] = [
     (Page::Feedback, "状态与反馈", "Feedback", I::Activity),
     (Page::Overlays, "浮层与菜单", "Overlays", I::Package),
     (Page::Icons, "图标库", "Icon library", I::Star),
-    (Page::Lab, "光影实验室", "Glass lab", I::Palette),
+    (Page::Lab, "外观实验室", "Appearance lab", I::Palette),
 ];
-pub const COLORS: [(&str, &str); 11] = [
+pub const COLORS: [(&str, &str); 18] = [
     ("冰川蓝", "Glacier"),
     ("深海蓝", "Ocean"),
     ("青瓷", "Celadon"),
@@ -43,6 +43,25 @@ pub const COLORS: [(&str, &str); 11] = [
     ("石墨", "Slate"),
     ("薄荷", "Mint"),
     ("薄雾", "Mist"),
+    ("钴蓝", "Cobalt"),
+    ("堇紫", "Violet"),
+    ("梅染", "Plum"),
+    ("珊瑚", "Coral"),
+    ("苔绿", "Moss"),
+    ("砂岩", "Sand"),
+    ("玄墨", "Graphite"),
+];
+pub const BLOOMS: [(&str, &str); 10] = [
+    ("绣球", "Hydrangea"),
+    ("冰川", "Glacier"),
+    ("极光", "Aurora"),
+    ("紫藤", "Wisteria"),
+    ("樱", "Sakura"),
+    ("朝霞", "Dawn"),
+    ("枫林", "Maple"),
+    ("新竹", "Bamboo"),
+    ("汽水", "Soda"),
+    ("月白", "Moon"),
 ];
 
 pub struct Gallery {
@@ -75,14 +94,32 @@ pub struct Gallery {
     pub today: Date,
     pub demo: Demo,
     pub toasts: Vec<ToastId>,
-    family: SharedString,
+    /// What this computer has, asked once.
+    pub faces: Vec<Face>,
+    /// The garden changes along with the accent.
+    pub follow: bool,
+    pub hue: f32,
     side: ScrollHandle,
     seek: bool,
+    body: Entity<Body>,
+}
+/// Navigation and page, kept while only the garden behind them moves.
+struct Body(WeakEntity<Gallery>);
+impl Render for Body {
+    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let frame = self.0.update(cx, |s, cx| s.frame(w, cx).into_any_element());
+        frame.unwrap_or_else(|_| div().into_any_element())
+    }
 }
 impl Gallery {
     pub fn new(w: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = cx.focus_handle();
         w.focus(&focus, cx);
+        let gallery = cx.entity();
+        let body = cx.new(|cx| {
+            cx.observe(&gallery, |_, _, cx| cx.notify()).detach();
+            Body(gallery.downgrade())
+        });
         Self {
             focus,
             page: Page::Overview,
@@ -113,17 +150,55 @@ impl Gallery {
             today: today(),
             demo: Demo::default(),
             toasts: vec![],
-            family: family(cx),
+            faces: Face::installed(cx),
+            follow: false,
+            hue: 0.56,
             side: ScrollHandle::new(),
             seek: false,
+            body,
         }
     }
     pub fn s(&self, cn: &'static str, en: &'static str) -> &'static str {
         if self.en { en } else { cn }
     }
     pub fn color(&self, a: Accent) -> &'static str {
-        let (cn, en) = COLORS[a as usize];
+        let i = Accent::ALL.iter().position(|known| *known == a);
+        let (cn, en) = i.map_or(("自选", "Custom"), |i| COLORS[i]);
         self.s(cn, en)
+    }
+    pub fn bloom(&self, b: Bloom) -> &'static str {
+        let i = Bloom::ALL.iter().position(|known| *known == b);
+        let (cn, en) = i.map_or(("自选", "Custom"), |i| BLOOMS[i]);
+        self.s(cn, en)
+    }
+    /// Most faces have a Chinese name that is better known here.
+    pub fn face(&self, f: Face) -> &'static str {
+        let family = f.family();
+        let known = [
+            ("Noto Sans", "思源黑体"),
+            ("Source Han", "思源黑体"),
+            ("HarmonyOS", "鸿蒙黑体"),
+            ("PingFang", "苹方"),
+            ("Alibaba", "阿里巴巴普惠体"),
+            ("Microsoft YaHei", "微软雅黑"),
+            ("DengXian", "等线"),
+            ("WenQuanYi", "文泉驿微米黑"),
+            (".System", "系统字体"),
+        ];
+        match known.iter().find(|(name, _)| family.starts_with(name)) {
+            Some((_, cn)) if !self.en => cn,
+            _ if f == Face::SYSTEM => "System",
+            _ => family,
+        }
+    }
+    pub fn accent(&self, accent: Accent, cx: &mut App) {
+        let t = cx.theme().with_accent(accent);
+        if self.follow {
+            t.with_bloom(accent.bloom())
+        } else {
+            t
+        }
+        .install(cx)
     }
     pub fn activate(&mut self, page: Page, cx: &mut Context<Self>) {
         self.page = page;
@@ -162,7 +237,10 @@ impl Gallery {
         self.dialog = false;
         self.message = None;
         self.material.install(cx);
-        Theme::glacier(cx.theme().mode).install(cx);
+        self.follow = false;
+        Theme::glacier(cx.theme().mode)
+            .with_face(self.faces[0])
+            .install(cx);
         cx.notify()
     }
     pub fn run(&mut self, cx: &mut Context<Self>) {
@@ -393,7 +471,7 @@ impl Gallery {
                             usize::from(t.mode == Mode::Dark),
                         )
                         .on_change(move |i, _, cx| {
-                            Theme::new(if *i == 0 { Mode::Light } else { Mode::Dark }, t.accent)
+                            t.with_mode(if *i == 0 { Mode::Light } else { Mode::Dark })
                                 .install(cx)
                         }),
                     ),
@@ -469,22 +547,8 @@ fn today() -> Date {
     Date::new(now.year(), now.month() as u8, now.day() as u8).unwrap()
 }
 
-/// The first installed face with real weights. Microsoft YaHei only has a bold.
-fn family(cx: &App) -> SharedString {
-    let names = cx.text_system().all_font_names();
-    ["Noto Sans SC", "MiSans", "HarmonyOS Sans SC", "PingFang SC"]
-        .into_iter()
-        .find(|want| names.iter().any(|name| name == want))
-        .unwrap_or(if cfg!(windows) {
-            "Microsoft YaHei UI"
-        } else {
-            "system-ui"
-        })
-        .into()
-}
-
-impl Render for Gallery {
-    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+impl Gallery {
+    fn frame(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Div {
         let t = cx.theme();
         let compact = w.viewport_size().height < px(580.);
         if matches!(self.page, Page::Overview | Page::Lab) {
@@ -512,7 +576,7 @@ impl Render for Gallery {
         let side = self.sidebar(compact, cx);
         // Either the navigation floats as its own piece of glass, or one sheet
         // carries navigation and content together.
-        let frame = if whole {
+        if whole {
             div().relative().size_full().p(px(8.)).child(
                 Panel::new(self.material)
                     .sheet()
@@ -546,7 +610,13 @@ impl Render for Gallery {
                         ),
                 )
                 .child(body)
-        };
+        }
+    }
+}
+impl Render for Gallery {
+    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = cx.theme();
+        let whole = Reach::effective(cx) == Reach::Window;
         let garden = HydrangeaGarden::new("garden")
             .paused(self.pause)
             .activity(if self.loading || self.dialog || self.pop.is_some() {
@@ -566,7 +636,7 @@ impl Render for Gallery {
             .size_full()
             .relative()
             .overflow_hidden()
-            .font_family(self.family.clone())
+            .font(t.face.font())
             .text_size(BODY)
             .text_color(t.text)
             .bg(t.canvas)
@@ -584,7 +654,7 @@ impl Render for Gallery {
                     }
                 }),
             )
-            .child(frame);
+            .child(div().relative().size_full().child(retained(&self.body, w)));
         if self.dialog {
             view = view.child(
                 Dialog::new(

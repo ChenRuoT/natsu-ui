@@ -1,7 +1,12 @@
 //! Native, controlled desktop components for GPUI.
 #![forbid(unsafe_code)]
+mod face;
+mod garden;
 mod material;
 mod theme;
+mod tone;
+pub use face::Face;
+pub use garden::{Bloom, HydrangeaGarden};
 pub use material::*;
 pub use theme::*;
 mod action;
@@ -10,6 +15,7 @@ mod beat;
 mod display;
 pub use action::*;
 pub use assets::*;
+pub use beat::retained;
 pub use display::*;
 #[macro_use]
 mod choice;
@@ -21,7 +27,6 @@ mod date;
 mod entry;
 mod facts;
 mod feedback;
-mod garden;
 mod menu;
 mod nav;
 mod palette;
@@ -39,10 +44,11 @@ pub use pick::*;
 pub use press::*;
 pub use reveal::*;
 mod overlay;
-pub use garden::HydrangeaGarden;
 pub use menu::*;
 pub use overlay::*;
+mod scheme;
 mod scroll;
+pub use scheme::*;
 pub use scroll::ScrollArea;
 mod text;
 pub use text::TextInput;

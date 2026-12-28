@@ -822,3 +822,109 @@ fn loops_share_one_beat_and_stop_with_motion(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(count(&view, cx), still);
 }
+
+struct Page(usize);
+impl Render for Page {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        self.0 += 1;
+        Button::new("save", "Save").on_click(|_, _, _| {})
+    }
+}
+/// A garden in the back and a page that keeps its drawing in front.
+struct Layers {
+    page: gpui::Entity<Page>,
+    drawn: usize,
+}
+impl Render for Layers {
+    fn render(&mut self, w: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        self.drawn += 1;
+        div()
+            .size_full()
+            .relative()
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .child(HydrangeaGarden::new("garden")),
+            )
+            .child(retained(&self.page, w))
+    }
+}
+
+#[gpui::test]
+fn the_garden_leaves_a_retained_page_alone(cx: &mut TestAppContext) {
+    let (view, cx) = cx.add_window_view(|_, cx| Layers {
+        page: cx.new(|_| Page(0)),
+        drawn: 0,
+    });
+    let count = |cx: &mut V| view.read_with(cx, |v, cx| (v.drawn, v.page.read(cx).0));
+    cx.update(|w, _| w.activate_window());
+    cx.run_until_parked();
+    settle(cx);
+    let (drawn, page) = count(cx);
+    for _ in 0..5 {
+        cx.executor().advance_clock(Duration::from_millis(42));
+        cx.run_until_parked();
+    }
+    assert_eq!(count(cx), (drawn + 5, page));
+    // It still answers, and it draws again once it has something to say.
+    assert!(cx.debug_bounds("Save").is_some());
+    view.update(cx, |v, cx| v.page.update(cx, |_, cx| cx.notify()));
+    cx.run_until_parked();
+    assert_eq!(count(cx).1, page + 1);
+}
+
+#[gpui::test]
+fn a_look_is_chosen_by_pointer_and_keys(cx: &mut TestAppContext) {
+    struct Look {
+        bloom: Bloom,
+        face: Face,
+        locked: bool,
+    }
+    const FACES: [Face; 2] = [Face::new("MiSans"), Face::new("Inter").with_han("MiSans")];
+    let look = Look {
+        // Neither is among the tiles. The first one is where Tab arrives.
+        bloom: Bloom::around(0x336699),
+        face: Face::SYSTEM,
+        locked: false,
+    };
+    let (view, cx) = stage(cx, look, |s, cx| {
+        let blooms = Bloom::ALL.map(|b| (b, format!("{b:?}")));
+        div()
+            .child(
+                Blooms::new("blooms", "Garden", blooms, s.bloom)
+                    .when(s.locked, |v| v.disabled("Not now"))
+                    .on_change(set(cx, |s: &mut Look, b| s.bloom = *b)),
+            )
+            .child(
+                Faces::new(
+                    "faces",
+                    "Typeface",
+                    FACES.map(|f| (f, f.family())),
+                    "Aa",
+                    s.face,
+                )
+                .on_change(set(cx, |s: &mut Look, f| s.face = *f)),
+            )
+    });
+    let bloom = |cx: &mut V| view.read_with(cx, |v, _| v.s.bloom);
+    cx.update(|w, _| w.activate_window());
+    click(cx, "Aurora");
+    assert_eq!(bloom(cx), Bloom::Aurora);
+    keys(cx, "right");
+    assert_eq!(bloom(cx), Bloom::Wisteria);
+    keys(cx, "end right");
+    assert_eq!(bloom(cx), Bloom::Hydrangea);
+    // One stop for all the tiles, then the typefaces.
+    cx.update(|w, cx| w.focus_next(cx));
+    keys(cx, "down");
+    assert_eq!(view.read_with(cx, |v, _| v.s.face), FACES[1]);
+    keys(cx, "home");
+    assert_eq!(view.read_with(cx, |v, _| v.s.face), FACES[0]);
+    view.update(cx, |v, cx| {
+        v.s.locked = true;
+        cx.notify()
+    });
+    click(cx, "Moon");
+    assert_eq!(bloom(cx), Bloom::Hydrangea);
+}

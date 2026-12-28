@@ -3,47 +3,16 @@
 //! nothing but those values ever changes. No GPUI in here.
 // The port keeps the desktop's index loops over parallel buffers.
 #![allow(clippy::needless_range_loop)]
-use std::f32::consts::{PI, TAU};
+use super::bloom::{Bloom, Pigments};
+use std::f32::consts::TAU;
 
 const LEVELS: usize = 48;
 const HUE_STEPS: usize = 16;
 
-// Shadow, full colour and bloom highlight, from glacier through mist.
-const PIGMENTS: [[f32; 9]; 5] = [
-    [58., 82., 132., 128., 195., 248., 222., 246., 255.],
-    [66., 70., 127., 150., 172., 239., 224., 235., 255.],
-    [83., 67., 131., 180., 174., 247., 239., 230., 255.],
-    [109., 71., 126., 216., 160., 222., 252., 222., 244.],
-    [126., 73., 111., 242., 160., 191., 255., 231., 228.],
-];
-// On a pale page light reads as colour, not brightness. A cell starts as a
-// tint of the page and deepens, where at night it starts dark and brightens.
-const DAYLIGHT: [[f32; 9]; 5] = [
-    [186., 222., 250., 104., 184., 246., 44., 142., 230.],
-    [196., 212., 250., 130., 160., 242., 86., 114., 228.],
-    [212., 206., 252., 160., 146., 242., 122., 102., 226.],
-    [238., 204., 238., 214., 146., 218., 188., 102., 196.],
-    [250., 208., 220., 244., 154., 184., 230., 108., 150.],
-];
-/// Every colour a cell can reach, for checking what lies on top.
-#[cfg(test)]
-pub(crate) fn pigments(night: bool) -> Vec<gpui::Hsla> {
-    (if night { &PIGMENTS } else { &DAYLIGHT })
-        .iter()
-        .flat_map(|row| row.chunks(3))
-        .map(|c| {
-            gpui::Rgba {
-                r: c[0] / 255.,
-                g: c[1] / 255.,
-                b: c[2] / 255.,
-                a: 1.,
-            }
-            .into()
-        })
-        .collect()
-}
-const MAX_HUE: f32 = (PIGMENTS.len() - 1) as f32;
-const HUES: usize = (PIGMENTS.len() - 1) * HUE_STEPS + 1;
+/// Colours along the hue of a garden.
+const COLORS: usize = 5;
+const MAX_HUE: f32 = (COLORS - 1) as f32;
+const HUES: usize = (COLORS - 1) * HUE_STEPS + 1;
 
 // Florets are the same size in every head, so the whole garden shares one
 // texture. A crown is described on a disc 14 units in radius.
@@ -71,6 +40,8 @@ const LAMP_REACH: f32 = 4.5;
 const FALL: f32 = 0.2;
 const RISE: f32 = 0.62;
 const WIND_PERIODS: [f32; 2] = [13., 21.];
+/// Samples of the wind for each cell it crosses.
+const GALE_STEPS: f32 = 4.;
 /// The default seed, as the desktop app's.
 pub(crate) const SEED: u32 = 0x6e61;
 
@@ -125,7 +96,7 @@ struct Ramp {
     ambient: Vec<u8>,
 }
 
-fn build_ramp(pigments: &[[f32; 9]; 5]) -> Ramp {
+fn build_ramp(pigments: &Pigments) -> Ramp {
     let mut ramp = vec![0u8; HUES * LEVELS * 4];
     let mut ambient = vec![0u8; HUES * 3];
     let max = pigments.len() - 1;
@@ -157,6 +128,25 @@ fn build_ramp(pigments: &[[f32; 9]; 5]) -> Ramp {
         }
     }
     Ramp { ramp, ambient }
+}
+
+/// Slow waves across the lattice, by column, by row, and along the diagonal.
+#[derive(Default)]
+struct Mist {
+    column: Vec<f32>,
+    row: Vec<f32>,
+    slant: Vec<f32>,
+}
+impl Mist {
+    fn drift(&mut self, columns: usize, rows: usize, sway: f32) {
+        let fill = |list: &mut Vec<f32>, count: usize, step: f32, shift: f32| {
+            list.clear();
+            list.extend((0..count).map(|i| (i as f32 * step + shift).sin()));
+        };
+        fill(&mut self.column, columns, 0.19, sway);
+        fill(&mut self.row, rows, 0.23, -sway * 0.8);
+        fill(&mut self.slant, columns + rows, 0.11, -sway * 1.7);
+    }
 }
 
 /// The garden: call [`Garden::resize`] for a grid, then [`Garden::advance`]
@@ -192,9 +182,16 @@ pub(crate) struct Garden {
     /// How brightly the lamp burns, eased towards `touching`.
     touched: f32,
     gusts: [f32; 2],
+    gale: Vec<f32>,
+    gale_from: f32,
+    /// Sine and cosine of where each cell is in its shimmer.
+    glint: Vec<[f32; 2]>,
+    /// Terms of the lattice glow that depend on one axis only.
+    mist: Mist,
     dice: Dice,
     ramp: Ramp,
-    night: bool,
+    /// The colours at work, and whether they are the ones for a dark page.
+    dyed: (Bloom, bool),
     order: Vec<usize>,
     placed: Vec<[f32; 7]>,
 }
@@ -228,19 +225,23 @@ impl Garden {
             touching: false,
             touched: 0.,
             gusts: [0.; 2],
+            gale: Vec::new(),
+            gale_from: 0.,
+            glint: Vec::new(),
+            mist: Mist::default(),
             dice: Dice(seed ^ 0x9e3779b9),
-            ramp: build_ramp(&PIGMENTS),
-            night: true,
+            ramp: build_ramp(&Bloom::default().pigments(true)),
+            dyed: (Bloom::default(), true),
             order: Vec::new(),
             placed: Vec::new(),
         }
     }
 
-    /// Chooses the pigments for a dark or a pale page.
-    pub(crate) fn set_night(&mut self, night: bool) {
-        if self.night != night {
-            self.night = night;
-            self.ramp = build_ramp(if night { &PIGMENTS } else { &DAYLIGHT });
+    /// Chooses the colours, for a dark or a pale page.
+    pub(crate) fn dye(&mut self, bloom: Bloom, night: bool) {
+        if self.dyed != (bloom, night) {
+            self.dyed = (bloom, night);
+            self.ramp = build_ramp(&bloom.pigments(night));
             if !self.pixels.is_empty() {
                 self.compose(false);
             }
@@ -295,6 +296,25 @@ impl Garden {
             total += if i > 0 { 0.55 } else { 1. } * (-d * d).exp();
         }
         total
+    }
+    /// The wind along its own axis, closely enough sampled to read between.
+    fn survey_wind(&mut self) {
+        let corners = [
+            (0., 0.),
+            (self.columns as f32, 0.),
+            (0., self.rows as f32),
+            (self.columns as f32, self.rows as f32),
+        ]
+        .map(|(x, y)| self.along(x, y));
+        self.gale_from = corners.into_iter().fold(f32::MAX, f32::min);
+        let span = corners.into_iter().fold(f32::MIN, f32::max) - self.gale_from;
+        let mut gale = std::mem::take(&mut self.gale);
+        gale.clear();
+        gale.extend(
+            (0..(span * GALE_STEPS) as usize + 3)
+                .map(|i| self.gust_at(self.gale_from + i as f32 / GALE_STEPS)),
+        );
+        self.gale = gale;
     }
 
     fn layout(&mut self, columns: usize, rows: usize, clear_rows: usize) {
@@ -388,6 +408,11 @@ impl Garden {
                 self.halo[cell] = light;
             }
         }
+        self.glint = self
+            .grain
+            .iter()
+            .map(|grain| (grain * 40.).sin_cos().into())
+            .collect();
 
         let count = (size as f32 / 240.).round() as usize;
         self.petals = (0..count)
@@ -454,30 +479,33 @@ impl Garden {
     ) {
         let tilt = 0.74 + 0.22 * clamp(depth / 11.);
         let (top, bottom, left, right) = self.bounds(x, y, radius);
-        let quarter = PI / 2.;
+        let (sin, cos) = angle.sin_cos();
+        let narrow = 1. / (0.43 - 0.1 * opening);
         for row in top..bottom {
             for col in left..right {
                 let dx = (col as f32 + 0.5 - x) / radius;
                 let dy = (row as f32 + 0.5 - y) / (radius * tilt);
-                let distance = dx.hypot(dy);
-                if distance > 1.5 {
+                let square = dx * dx + dy * dy;
+                if square > 1.5 * 1.5 {
                     continue;
                 }
                 // Four rounded lobes share one little eye. As the floret
                 // opens, the tips spread and the valleys between neighbouring
                 // flowers deepen.
-                let turn = dy.atan2(dx) - angle + PI / 4.;
-                let fold = turn - (turn / quarter).floor() * quarter - PI / 4.;
-                let reach = (distance * fold.cos() - 0.42) / 0.61;
-                let across = (distance * fold.sin()) / (0.43 - 0.1 * opening);
-                let ellipse = reach.hypot(across);
+                // The lobes are alike and even, so only the distance along the
+                // nearest axis and away from it counts.
+                let u = (dx * cos + dy * sin).abs();
+                let v = (dy * cos - dx * sin).abs();
+                let reach = (u.max(v) - 0.42) / 0.61;
+                let across = u.min(v) * narrow;
+                let ellipse = (reach * reach + across * across).sqrt();
                 let cover = clamp(0.5 + (1. - ellipse) * radius * 0.65);
                 if cover == 0. {
                     continue;
                 }
                 // Petals are flat with a dark rim, which keeps neighbours apart.
                 let face = clamp((1. - ellipse) * 1.5);
-                let eye = (-10. * distance * distance).exp();
+                let eye = (-10. * square).exp();
                 let energy = gain
                     * clamp(
                         tone * (0.5 + 0.5 * face - 0.6 * eye) + 0.4 * (sun.0 * dx + sun.1 * dy),
@@ -655,6 +683,9 @@ impl Garden {
         let lamp_column = self.touch_x.floor();
         let lamp_row = self.touch_y.floor();
         let columns = self.columns;
+        self.survey_wind();
+        self.mist.drift(columns, self.rows, sway);
+        let (glint_sin, glint_cos) = (self.time * 1.9).sin_cos();
         for row in 0..self.rows {
             // Keep the window controls clear, then let the flowers fade in below.
             let shelter = smooth((row as f32 - self.clear_rows + 1.) / 2.5);
@@ -700,32 +731,37 @@ impl Garden {
                 self.glow[cell] = lit;
 
                 let grain = self.grain[cell];
-                let position = self.along(cx, cy);
-                let mist = (col as f32 * 0.19 + sway).sin()
-                    * (row as f32 * 0.23 - sway * 0.8).sin()
-                    + 0.5 * ((col + row) as f32 * 0.11 - sway * 1.7).sin();
+                let at = (self.along(cx, cy) - self.gale_from) * GALE_STEPS;
+                let (from, part) = (at as usize, at.fract());
+                let gust = self.gale[from] + (self.gale[from + 1] - self.gale[from]) * part;
+                let mist =
+                    self.mist.column[col] * self.mist.row[row] + 0.5 * self.mist.slant[col + row];
+                let afterglow = if self.touched > 0. {
+                    0.1 * self.touched * (-away / 18.).exp()
+                } else {
+                    0.
+                };
                 let under = (0.1
                     + 0.024 * grain
                     + 0.034 * mist
                     + 0.2 * self.halo[cell].min(1.)
-                    + 0.09 * self.gust_at(position) * (0.75 + 0.25 * grain)
-                    + 0.1 * self.touched * (-away / 18.).exp())
+                    + 0.09 * gust * (0.75 + 0.25 * grain)
+                    + afterglow)
                     * (0.45 + 0.55 * reveal);
 
-                let shimmer = 1. + 0.07 * grain + 0.05 * (self.time * 1.9 + grain * 40.).sin();
+                let [sin, cos] = self.glint[cell];
+                let shimmer = 1. + 0.07 * grain + 0.05 * (glint_sin * cos + glint_cos * sin);
                 let energy = clamp(lit * shimmer);
-                let h = (self.tint[cell] * HUE_STEPS as f32).round() as usize;
-                let at = (h.min(HUES - 1) * LEVELS
-                    + (energy * (LEVELS - 1) as f32).round() as usize)
-                    * 4;
+                let h = (self.tint[cell] * HUE_STEPS as f32 + 0.5) as usize;
+                let at =
+                    (h.min(HUES - 1) * LEVELS + (energy * (LEVELS - 1) as f32 + 0.5) as usize) * 4;
                 let ramp = &self.ramp.ramp;
                 let over = if lit == 0. {
                     0.
                 } else {
                     ramp[at + 3] as f32 / 255.
                 };
-                let g =
-                    ((self.hue_at(cx, cy) * HUE_STEPS as f32).round() as usize).min(HUES - 1) * 3;
+                let g = ((self.hue_at(cx, cy) * HUE_STEPS as f32 + 0.5) as usize).min(HUES - 1) * 3;
                 let ambient = &self.ramp.ambient;
                 let below = under.max(0.) * (1. - over);
                 let alpha = over + below;
@@ -735,12 +771,12 @@ impl Garden {
                     continue;
                 }
                 for c in 0..3 {
-                    self.pixels[out + c] =
-                        ((ramp[at + c] as f32 * over + ambient[g + c] as f32 * below) / alpha)
-                            .round()
-                            .clamp(0., 255.) as u8;
+                    self.pixels[out + c] = ((ramp[at + c] as f32 * over
+                        + ambient[g + c] as f32 * below)
+                        / alpha
+                        + 0.5) as u8;
                 }
-                self.pixels[out + 3] = (alpha * 255.).round().clamp(0., 255.) as u8;
+                self.pixels[out + 3] = (alpha * 255. + 0.5) as u8;
             }
         }
     }

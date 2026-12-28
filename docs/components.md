@@ -1,8 +1,8 @@
-# Natsu UI 0.3 组件索引
+# Natsu UI 0.4 组件索引
 
 [交互陈列源码](../examples/gallery/) · [运行和测试](../proof/README.md) · [原生设计与历史样稿](design.zh-CN.md) · [研究资料](references/README.md) · [第五轮架构草案](study-5.md)
 
-68 个可组合的界面组件，按陈列的页面分组。表中只写最短调用，变体和组合方式见对应源码。图标资源、主题、材质策略和焦点函数另计。
+70 个可组合的界面组件，按陈列的页面分组。表中只写最短调用，变体和组合方式见对应源码。图标资源、主题、材质策略和焦点函数另计。
 
 共同约定：
 
@@ -49,7 +49,6 @@
 | 多个筛选条件 | `Chips::new(id, label, choices, selected).on_toggle(f)` | 回调给出被按下的那一项，是否选中由宿主更新。 |
 | 整数 | `Stepper::new(id, value, 1..=8, less, more)` | 两端自动禁用。传入范围内的值。 |
 | 连续值 | [Slider](../src/slider.rs) · `Slider::new(id, label, fraction)` | 0 到 1。按住时旋钮变成镜片，方向键每步 5%。只读用 Progress。 |
-| 配色 | `Swatches::new(id, items, accent)` | items 为配色与本地化名称的二元组。 |
 
 ## 日期与时间
 
@@ -121,13 +120,24 @@
 | 查看一项的详情 | [Drawer](../src/reveal.rs) · `Drawer::new(id, title, done, close).child(body)` | 从右侧滑入，内容自动滚动，焦点留在里面。 |
 | 解释操作 | [Tooltip](../src/action.rs) · `Tooltip::new(label).shortcut(key)` | 在 GPUI 的 tooltip 回调内用 cx.new 构建视图。 |
 
+## 外观选择
+
+| 需要 | 组件与最短调用 | 行为和边界 |
+| --- | --- | --- |
+| 选强调色 | [Swatches](../src/choice.rs) · `Swatches::new(id, items, accent)` | items 为强调色与本地化名称的二元组。 |
+| 选光场配色 | [Blooms](../src/scheme.rs) · `Blooms::new(id, label, items, bloom)` | 每格用自己的颜色画一小片花。当前值不在其中时不选中任何一格。 |
+| 选字体 | `Faces::new(id, label, items, sample, face)` | 每格用自己的字体写样字。items 通常来自 `Face::installed(cx)`。 |
+
+三者只报告新值，由宿主写回主题，写法见下面的[配色与字体](#配色与字体)。
+
 ## 图形与材质
 
 | 需要 | 组件与最短调用 | 行为和边界 |
 | --- | --- | --- |
 | 图形 | [Icon](../src/assets.rs) · `Icon::new(IconName::Play)` | small、默认、large，turn 按四分之一圈旋转。内置 57 枚，宿主资源用 custom。 |
 | 玻璃容器 | [Panel](../src/material.rs) · `Panel::new(Material::Liquid).frost(amount).child(body)` | 默认随内容，expanded 填满父盒。lifted 带投影，留给浮层和可移动的面板。round 改圆角，flush 去掉折射边，sheet 用作整窗的底。 |
-| 装饰底景 | [HydrangeaGarden](../src/garden/mod.rs) · `HydrangeaGarden::new(id).paused(paused)` | feather 让光从各边淡出，正文下方应淡到零。strength、density、activity 均为归一化输入。 |
+| 装饰底景 | [HydrangeaGarden](../src/garden/mod.rs) · `HydrangeaGarden::new(id).paused(paused)` | feather 让光从各边淡出，正文下方应淡到零。strength、density、activity 均为归一化输入。颜色取自主题，单独指定用 bloom。 |
+| 花园上方的内容 | [retained](../src/beat.rs) · `retained(&entity, w)` | 花园每次重画时，保留这个视图已画好的内容。视图显示的一切必须来自它自己或它观察的对象。 |
 
 ## 接入步骤
 
@@ -159,6 +169,37 @@ Group::new()
         .loading(self.loading)
         .on_click(cx.listener(|this, _, _, cx| this.run(cx))))
 ```
+
+## 配色与字体
+
+主题里有三项可以分开换的外观，互不影响。`with_mode`、`with_accent`、`with_bloom`、`with_face` 只换一项，其余保留。
+
+```rust
+use natsu_ui::{Accent, ActiveTheme, Bloom, Face};
+
+// 启动时问一次系统，保存结果。第一项最合适，列表不会为空
+let faces = Face::installed(cx);
+cx.theme().with_face(faces[0]).install(cx);
+
+// 用户换了强调色，光场一起换成相配的一套
+let accent = Accent::Violet;
+cx.theme().with_accent(accent).with_bloom(accent.bloom()).install(cx);
+
+// 根视图
+div().font(cx.theme().face.font()).child(…)
+```
+
+| 项 | 预设 | 自定 |
+| --- | --- | --- |
+| `Accent` 强调色 | 18 套 | `Accent::Own(0x2F97E6)`。只调明暗，调到按钮文字和焦点色都够 4.5∶1 为止。 |
+| `Bloom` 光场配色 | 10 套 | `Bloom::Own([五个颜色])`，或 `Bloom::around(一个颜色)` 取它两侧的邻近色。只用其中的色相和浓淡，明度由库决定。 |
+| `Face` 字体 | 16 款常见无衬线体，只返回装了的 | `Face::new("字体名").with_han("补汉字的字体名")` |
+
+- 库不附带字体，也不下载字体。预设都是无衬线体。Inter、Segoe UI 这类没有汉字的字体会自动配上列表里的第一款中文字体。
+- 保存用户选择时存 `face.family()`，下次在 `Face::installed` 的结果里找回。字体被卸载时找不到，退回第一项。
+- 微软雅黑只有常规和粗体，没有中间字重，中等字重会显示成常规。
+- 悬停提示画在根视图之外，字体由它自己从主题读取。宿主自己的提示或拖动预览同样要写 `.font(cx.theme().face.font())`。
+- `Accent` 增加了自选色，不能再用 `as usize` 转成序号，请在 `Accent::ALL` 里查找。
 
 ## 材质和兼容性
 

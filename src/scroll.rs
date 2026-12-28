@@ -89,6 +89,7 @@ pub(crate) fn bar(label: &str, data: Rc<State>, t: crate::Theme) -> gpui::Statef
         .w(px(12.))
         .id("scroll-thumb")
         .debug_selector(|| format!("{}-scroll", label))
+        .on_hover(|_, w, _| w.refresh())
         .on_mouse_down(MouseButton::Left, move |e, w, cx| {
             let bounds = down.handle.bounds();
             if let Some(thumb) = dimensions(bounds, &down) {

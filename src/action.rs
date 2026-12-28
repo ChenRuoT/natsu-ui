@@ -94,6 +94,8 @@ impl Render for Tooltip {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.theme();
         div()
+            // Drawn outside of the host's root, so nothing is inherited.
+            .font(t.face.font())
             .flex()
             .items_center()
             .gap(px(8.))

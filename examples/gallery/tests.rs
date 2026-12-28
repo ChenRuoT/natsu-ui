@@ -3,7 +3,7 @@ use gpui::{
     Entity, KeyUpEvent, Keystroke, MouseButton, PlatformInput, TestAppContext,
     VisualTestContext as V, point, px,
 };
-use natsu_ui::{Accent, ActiveTheme, Mode};
+use natsu_ui::{Accent, ActiveTheme, Bloom, Mode};
 use std::time::Duration;
 
 fn paint(v: &mut V) {
@@ -181,7 +181,7 @@ fn loading_is_single_shot_and_reset_cancels(cx: &mut TestAppContext) {
 #[gpui::test]
 fn drag_glass_and_change_frost_independently(cx: &mut TestAppContext) {
     let (ui, v) = open(cx);
-    click(v, "光影实验室");
+    click(v, "外观实验室");
     let start = v.debug_bounds("移动玻璃面板").unwrap().center();
     v.simulate_mouse_down(start, MouseButton::Left, Default::default());
     paint(v);
@@ -209,7 +209,7 @@ fn drag_glass_and_change_frost_independently(cx: &mut TestAppContext) {
 fn a_small_window_shows_the_chosen_entry(cx: &mut TestAppContext) {
     let (ui, v) = open(cx);
     v.simulate_resize(gpui::size(px(810.), px(565.)));
-    for (page, name) in [(Page::Lab, "光影实验室"), (Page::Overview, "组件总览")] {
+    for (page, name) in [(Page::Lab, "外观实验室"), (Page::Overview, "组件总览")] {
         ui.update(v, |s, cx| s.activate(page, cx));
         paint(v);
         let entry = v.debug_bounds(name).unwrap();
@@ -219,4 +219,32 @@ fn a_small_window_shows_the_chosen_entry(cx: &mut TestAppContext) {
             "{name}"
         );
     }
+}
+
+#[gpui::test]
+fn looks_change_together_or_alone_and_survive_the_mode(cx: &mut TestAppContext) {
+    let (ui, v) = open(cx);
+    let theme = |v: &mut V| v.update(|_, cx| cx.theme());
+    click(v, "外观实验室");
+    click(v, "跟随强调色");
+    click(v, "堇紫");
+    assert_eq!(theme(v).accent, Accent::Violet);
+    assert_eq!(theme(v).bloom, Bloom::Wisteria);
+    // A garden of one's own ends the pairing, and the accent stays.
+    click(v, "极光");
+    assert!(ui.read_with(v, |s, _| !s.follow));
+    click(v, "珊瑚");
+    let face = theme(v).face;
+    click(v, "深色");
+    let t = theme(v);
+    assert_eq!(
+        (t.mode, t.accent, t.bloom, t.face),
+        (Mode::Dark, Accent::Coral, Bloom::Aurora, face)
+    );
+    click(v, "自选色相");
+    assert!(matches!(theme(v).accent, Accent::Own(_)));
+    assert_eq!(ui.read_with(v, |s, cx| s.color(cx.theme().accent)), "自选");
+    click(v, "重置示例");
+    assert_eq!(theme(v).accent, Accent::Glacier);
+    assert_eq!(theme(v).bloom, Bloom::Hydrangea);
 }

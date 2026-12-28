@@ -1301,6 +1301,11 @@ cbuffer BackdropParams: register(b2) {
     // Natsu UI: saturation of the backdrop, rim light, shadow reach in device
     // pixels, and whether this quad is glass at all.
     float4 backdrop_glass;
+    // Natsu UI: how many pairs of taps the Gaussian takes, and the weight of
+    // its middle one. The renderer works the pairs out once per glass.
+    float4 backdrop_kernel;
+    // Natsu UI: distance from the middle and weight of each pair.
+    float4 backdrop_taps[128];
 };
 
 Texture2D<float4> t_backdrop_original: register(t2);
@@ -1322,22 +1327,15 @@ float4 backdrop_sample(Texture2D<float4> source, float2 pixel) {
 // A full-resolution Gaussian along `direction` from the snapshot pixel centre
 // `pixel`. Pairs of taps share one bilinear sample at their weighted midpoint.
 float4 backdrop_gaussian(Texture2D<float4> source, float2 pixel, float2 direction) {
-    float sigma = max(backdrop_sigma, 0.01);
-    int radius = int(ceil(sigma * 3.));
-    float denominator = 2. * sigma * sigma;
-    float4 sum = backdrop_sample(source, pixel);
-    float total = 1.;
+    float4 sum = backdrop_sample(source, pixel) * backdrop_kernel.y;
+    int pairs = int(backdrop_kernel.x);
     [loop]
-    for (int i = 1; i <= radius; i += 2) {
-        float near_weight = exp(-float(i * i) / denominator);
-        float far_weight = exp(-float((i + 1) * (i + 1)) / denominator);
-        float weight = near_weight + far_weight;
-        float offset = (float(i) * near_weight + float(i + 1) * far_weight) / weight;
-        sum += (backdrop_sample(source, pixel + direction * offset)
-            + backdrop_sample(source, pixel - direction * offset)) * weight;
-        total += 2. * weight;
+    for (int i = 0; i < pairs; i++) {
+        float2 offset = direction * backdrop_taps[i].x;
+        sum += (backdrop_sample(source, pixel + offset)
+            + backdrop_sample(source, pixel - offset)) * backdrop_taps[i].y;
     }
-    return sum / total;
+    return sum;
 }
 
 float4 backdrop_blur_vertex(uint vertex_id: SV_VertexID): SV_Position {

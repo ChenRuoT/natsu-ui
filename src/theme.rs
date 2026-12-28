@@ -1,3 +1,4 @@
+use crate::{Bloom, Face, tone::Tone};
 use gpui::{App, Global, Hsla, Pixels, Rgba, px, rgb};
 
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,9 +21,19 @@ pub enum Accent {
     Slate,
     Mint,
     Mist,
+    Cobalt,
+    Violet,
+    Plum,
+    Coral,
+    Moss,
+    Sand,
+    Graphite,
+    /// A colour of the host, as `0xRRGGBB`. It is only made lighter or darker,
+    /// and only as far as its text has to stay legible.
+    Own(u32),
 }
 impl Accent {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 18] = [
         Self::Glacier,
         Self::Ocean,
         Self::Celadon,
@@ -34,7 +45,30 @@ impl Accent {
         Self::Slate,
         Self::Mint,
         Self::Mist,
+        Self::Cobalt,
+        Self::Violet,
+        Self::Plum,
+        Self::Coral,
+        Self::Moss,
+        Self::Sand,
+        Self::Graphite,
     ];
+    /// The garden that goes with it, for hosts that let the two change together.
+    pub fn bloom(self) -> Bloom {
+        match self {
+            Self::Glacier => Bloom::Hydrangea,
+            Self::Ocean | Self::Mist => Bloom::Glacier,
+            Self::Celadon | Self::Mint => Bloom::Aurora,
+            Self::Cinnabar | Self::Sand => Bloom::Maple,
+            Self::Iris | Self::Violet => Bloom::Wisteria,
+            Self::Lime | Self::Moss => Bloom::Bamboo,
+            Self::Rose | Self::Plum => Bloom::Sakura,
+            Self::Amber | Self::Coral => Bloom::Dawn,
+            Self::Slate | Self::Graphite => Bloom::Moon,
+            Self::Cobalt => Bloom::Soda,
+            Self::Own(color) => Bloom::around(color),
+        }
+    }
     fn colors(self, dark: bool) -> (Hsla, Hsla, Hsla) {
         let [a, b, c, d] = match self {
             Self::Glacier => [0x70c8ff, 0x74ceff, 0x176da9, 0x85d3ff],
@@ -48,6 +82,14 @@ impl Accent {
             Self::Slate => [0x28384b, 0xc0cddb, 0x354c62, 0xc7d6ea],
             Self::Mint => [0x92e6dd, 0x75e5db, 0x08675d, 0x76dfd2],
             Self::Mist => [0xbad5fb, 0xb8c9ff, 0x405e9e, 0xacc1ff],
+            Self::Cobalt => [0x2f5bea, 0x86a5ff, 0x2a50cf, 0x9db6ff],
+            Self::Violet => [0x7546e8, 0xb79bff, 0x6a3fd6, 0xc4adff],
+            Self::Plum => [0x8e2f6b, 0xe79bc8, 0x8e2f6b, 0xf0a9d2],
+            Self::Coral => [0xff9a84, 0xff9c86, 0xb0402a, 0xffab97],
+            Self::Moss => [0x4f6b2c, 0xb4cf86, 0x4b6628, 0xbcd690],
+            Self::Sand => [0xe6d3b3, 0xe3cfae, 0x7a5c2e, 0xe3cfae],
+            Self::Graphite => [0x23272d, 0xeceff3, 0x3a424d, 0xe2e6ec],
+            Self::Own(color) => return own(Tone::of(color), dark),
         };
         let fill = Hsla::from(rgb(if dark { b } else { a }));
         let on = if self == Self::Glacier {
@@ -57,6 +99,33 @@ impl Accent {
         };
         (fill, on, rgb(if dark { d } else { c }).into())
     }
+}
+
+/// Fill, its ink, and the focus colour from a single colour.
+fn own(color: Tone, dark: bool) -> (Hsla, Hsla, Hsla) {
+    let at = |l: f32| Tone { l, ..color }.ink();
+    // It has to stand out from the page before anything else.
+    let mut l = if dark {
+        color.l.max(0.66)
+    } else {
+        color.l.min(0.90)
+    };
+    let ink = readable(at(l));
+    let away = if ink.l > 0.5 { -0.01 } else { 0.01 };
+    let weak = |fill: Hsla| contrast(fill.blend(ink.opacity(0.09)), ink) < 4.6;
+    while weak(at(l)) && (0. ..=1.).contains(&l) {
+        l += away;
+    }
+    let page: Hsla = rgb(if dark { 0x181b20 } else { 0xffffff }).into();
+    let (mut mark, away) = if dark {
+        (color.l.max(0.80), 0.01)
+    } else {
+        (color.l.min(0.53), -0.01)
+    };
+    while contrast(page, at(mark)) < 5. && (0. ..=1.).contains(&mark) {
+        mark += away;
+    }
+    (at(l), ink, at(mark))
 }
 
 pub const HEIGHT: Pixels = px(28.);
@@ -111,6 +180,10 @@ pub fn secondary_ink(bg: Hsla, ink: Hsla) -> Hsla {
 pub struct Theme {
     pub mode: Mode,
     pub accent: Accent,
+    /// Colours of the garden. They never reach a control.
+    pub bloom: Bloom,
+    /// The root view sets this. Tooltips are drawn outside of it and read it here.
+    pub face: Face,
     pub text: Hsla,
     pub secondary: Hsla,
     pub canvas: Hsla,
@@ -159,6 +232,8 @@ impl Theme {
         Self {
             mode,
             accent,
+            bloom: Bloom::default(),
+            face: Face::default(),
             primary,
             on_primary,
             focus,
@@ -187,6 +262,23 @@ impl Theme {
             danger_fill: pair(0xc93340, 0xc73a46),
         }
     }
+    /// The same choices on a light or a dark page.
+    pub fn with_mode(self, mode: Mode) -> Self {
+        Self::new(mode, self.accent)
+            .with_bloom(self.bloom)
+            .with_face(self.face)
+    }
+    pub fn with_accent(self, accent: Accent) -> Self {
+        Self::new(self.mode, accent)
+            .with_bloom(self.bloom)
+            .with_face(self.face)
+    }
+    pub fn with_bloom(self, bloom: Bloom) -> Self {
+        Self { bloom, ..self }
+    }
+    pub fn with_face(self, face: Face) -> Self {
+        Self { face, ..self }
+    }
     pub fn install(self, cx: &mut App) {
         cx.set_global(self);
         cx.refresh_windows();
@@ -209,8 +301,25 @@ mod tests {
     use super::*;
     #[test]
     fn all_ink_is_legible() {
+        // Presets, then a host's own: the whole circle, greys and both ends.
+        let circle = (0..36).flat_map(|i| {
+            [(0.25, 0.1), (0.55, 0.2), (0.7, 0.15), (0.93, 0.08)].map(|(l, c)| {
+                let c = Tone {
+                    l,
+                    c,
+                    h: i as f32 * 10.,
+                }
+                .show();
+                u32::from(c) >> 8
+            })
+        });
+        let greys = [0x000000, 0x3a3a3a, 0x757575, 0x808080, 0xffffff];
+        let accents: Vec<_> = Accent::ALL
+            .into_iter()
+            .chain(circle.chain(greys).map(Accent::Own))
+            .collect();
         for mode in [Mode::Light, Mode::Dark] {
-            for accent in Accent::ALL {
+            for accent in accents.iter().copied() {
                 let t = Theme::new(mode, accent);
                 for fill in [t.primary, t.hover, t.pressed] {
                     assert!(

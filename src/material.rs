@@ -285,19 +285,21 @@ pub fn panel(material: Material) -> Panel {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Accent, contrast};
+    use crate::{Accent, Bloom, contrast};
     #[test]
     fn small_text_stays_legible_on_a_sheet_over_the_garden() {
-        for (mode, flowers) in [
-            (Mode::Light, crate::garden::pigments(false)),
-            (Mode::Dark, crate::garden::pigments(true)),
-        ] {
-            let t = Theme::new(mode, Accent::Glacier);
-            for flower in flowers {
-                let sheet = flower.blend(t.canvas.opacity(SHEET));
-                let group = sheet.blend(t.panel.opacity(VEIL));
-                assert!(contrast(sheet, t.text) >= 4.5, "{mode:?} {flower:?}");
-                assert!(contrast(group, t.secondary) >= 4.5, "{mode:?} {flower:?}");
+        // Every preset, and whatever a host may come up with.
+        let own = [0x000000, 0xffffff, 0xff0000, 0x00ff00, 0x0000ff, 0xffff00];
+        let blooms = own.map(|c| Bloom::Own([c; 5])).into_iter();
+        for bloom in blooms.chain(own.map(Bloom::around)).chain(Bloom::ALL) {
+            for mode in [Mode::Light, Mode::Dark] {
+                let t = Theme::new(mode, Accent::Glacier);
+                for flower in crate::garden::reachable(bloom, mode == Mode::Dark) {
+                    let sheet = flower.blend(t.canvas.opacity(SHEET));
+                    let group = sheet.blend(t.panel.opacity(VEIL));
+                    assert!(contrast(sheet, t.text) >= 4.5, "{bloom:?} {mode:?}");
+                    assert!(contrast(group, t.secondary) >= 4.5, "{bloom:?} {mode:?}");
+                }
             }
         }
     }

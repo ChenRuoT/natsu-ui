@@ -1105,6 +1105,7 @@ impl DirectXRenderer {
             .as_ref()
             .context("backdrop params missing")?;
         let region = [width as f32, height as f32];
+        let (kernel, taps) = backdrop_kernel(sigma);
         let mut pass = BackdropParams {
             rect_origin: [0., 0.],
             rect_size: region,
@@ -1119,6 +1120,8 @@ impl DirectXRenderer {
             lens: [bezel, travel],
             tint: [0.; 4],
             glass: [0.; 4],
+            kernel,
+            taps,
         };
         if let Some(glass) = glass {
             // The shape stays that of the whole quad. A scroll clip cuts the
@@ -1870,8 +1873,42 @@ fn glass_of(quad: &Quad) -> Option<Glass> {
     })
 }
 
-/// `BackdropParams` in shaders.hlsl: seven 16-byte registers.
-#[derive(Clone, Copy, Debug, Default)]
+/// `backdrop_taps` in shaders.hlsl. Reaches a standard deviation of 85 device
+/// pixels, far beyond any glass here. A wider one loses its faint tail.
+const BACKDROP_TAPS: usize = 128;
+
+/// Natsu UI: a Gaussian's middle weight and its pairs of taps, each as distance
+/// and weight. Two neighbouring pixels share one bilinear sample at their
+/// weighted midpoint. All weights add up to one.
+fn backdrop_kernel(sigma: f32) -> ([f32; 4], [[f32; 4]; BACKDROP_TAPS]) {
+    let sigma = sigma.max(0.01);
+    let bell = |i: usize| (-((i * i) as f32) / (2. * sigma * sigma)).exp();
+    let pairs = ((sigma * 3.).ceil() as usize)
+        .div_ceil(2)
+        .clamp(1, BACKDROP_TAPS);
+    let mut taps = [[0.; 4]; BACKDROP_TAPS];
+    let mut total = 1.;
+    for (pair, tap) in taps[..pairs].iter_mut().enumerate() {
+        let i = pair * 2 + 1;
+        let (near, far) = (bell(i), bell(i + 1));
+        let weight = near + far;
+        // A tiny sigma leaves nothing to weigh, so the tap stays harmless.
+        let offset = if weight > 0. {
+            (i as f32 * near + (i + 1) as f32 * far) / weight
+        } else {
+            i as f32
+        };
+        *tap = [offset, weight, 0., 0.];
+        total += 2. * weight;
+    }
+    for tap in &mut taps[..pairs] {
+        tap[1] /= total;
+    }
+    ([pairs as f32, 1. / total, 0., 0.], taps)
+}
+
+/// `BackdropParams` in shaders.hlsl: eight 16-byte registers and the taps.
+#[derive(Clone, Copy, Debug)]
 #[repr(C)]
 struct BackdropParams {
     rect_origin: [f32; 2],
@@ -1887,9 +1924,11 @@ struct BackdropParams {
     lens: [f32; 2],
     tint: [f32; 4],
     glass: [f32; 4],
+    kernel: [f32; 4],
+    taps: [[f32; 4]; BACKDROP_TAPS],
 }
 
-const _: () = assert!(std::mem::size_of::<BackdropParams>() == 112);
+const _: () = assert!(std::mem::size_of::<BackdropParams>() == 128 + 16 * BACKDROP_TAPS);
 
 /// `GroupMaskParams` in shaders.hlsl: four 16-byte registers.
 #[derive(Clone, Copy, Debug, Default)]

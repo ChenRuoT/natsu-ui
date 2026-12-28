@@ -92,6 +92,18 @@ impl Gallery {
                 .icon(I::Window),
         );
         commands.push(
+            Command::new(self.s("换一套光场配色", "Next garden colours"))
+                .keywords("palette gradient bloom color")
+                .group(looks)
+                .icon(I::Palette),
+        );
+        commands.push(
+            Command::new(self.s("换一款界面字体", "Next typeface"))
+                .keywords("font sans face")
+                .group(looks)
+                .icon(I::Edit),
+        );
+        commands.push(
             Command::new(self.s("重置所有示例", "Reset all examples"))
                 .keywords("reset")
                 .group(looks)
@@ -113,21 +125,24 @@ impl Gallery {
             let t = cx.theme();
             match i.checked_sub(PAGES.len()) {
                 None => s.activate(PAGES[*i].0, cx),
-                Some(0) => Theme::new(
-                    if t.mode == Mode::Dark {
+                Some(0) => t
+                    .with_mode(if t.mode == Mode::Dark {
                         Mode::Light
                     } else {
                         Mode::Dark
-                    },
-                    t.accent,
-                )
-                .install(cx),
+                    })
+                    .install(cx),
                 Some(1) => if Reach::effective(cx) == Reach::Window {
                     Reach::Sidebar
                 } else {
                     Reach::Window
                 }
                 .install(cx),
+                Some(2) => {
+                    s.follow = false;
+                    t.with_bloom(after(&Bloom::ALL, t.bloom)).install(cx)
+                }
+                Some(3) => t.with_face(after(&s.faces, t.face)).install(cx),
                 _ => s.reset(cx),
             }
         }))
@@ -527,4 +542,10 @@ impl Gallery {
             ))
             .child(self.report(t))
     }
+}
+
+/// The next one round, or the first if the current one is not among them.
+fn after<T: Copy + PartialEq>(all: &[T], now: T) -> T {
+    let at = all.iter().position(|v| *v == now).map_or(0, |i| i + 1);
+    all[at % all.len()]
 }

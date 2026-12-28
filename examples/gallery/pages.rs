@@ -87,11 +87,11 @@ impl Gallery {
             "swatches",
             Accent::ALL
                 .into_iter()
-                .take(if all { 11 } else { 6 })
+                .take(if all { Accent::ALL.len() } else { 6 })
                 .map(|a| (a, self.color(a))),
             t.accent,
         )
-        .on_change(move |a, _, cx| Theme::new(t.mode, *a).install(cx))
+        .on_change(cx.listener(|s, a: &Accent, _, cx| s.accent(*a, cx)))
     }
     pub fn frost_control(&self, cx: &mut Context<Self>) -> Div {
         let name = self.s("磨砂强度", "Frost");
@@ -540,6 +540,8 @@ impl Gallery {
                 .child(self.report(t)),
             Page::Lab => stack()
                 .child(self.sample(cx, true))
+                .child(self.scheme_card(cx))
+                .child(self.face_card(cx))
                 .child(
                     Group::new()
                         .child(
@@ -571,8 +573,7 @@ impl Gallery {
                         ))
                         .child(Divider)
                         .child(Row::new(self.s("界面缩放", "Zoom")).child(self.zoom_picker(cx))),
-                )
-                .child(self.palette_card(cx)),
+                ),
         }
     }
     fn richer_buttons(&self, cx: &mut Context<Self>) -> Div {
@@ -691,6 +692,112 @@ impl Gallery {
             change_zoom(w, cx, s.zoom);
             cx.notify()
         }))
+    }
+    fn scheme_card(&self, cx: &mut Context<Self>) -> Group {
+        let t = cx.theme();
+        let hue = self.s("自选色相", "Your own hue");
+        let garden = self.s("光场配色", "Garden colours");
+        Group::new()
+            .child(
+                across()
+                    .child(title(self.s("强调色", "Accent")))
+                    .child(Badge::new(self.color(t.accent)).tone(Tone::Info)),
+            )
+            .child(self.swatches(cx, true))
+            .child(
+                Row::new(hue).child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(12.))
+                        .child(div().w(px(240.)).child(
+                            Slider::new("hue", hue, self.hue).on_change(cx.listener(
+                                |s, v: &f32, _, cx| {
+                                    s.hue = *v;
+                                    let c = Rgba::from(hsla(*v, 0.62, 0.55, 1.));
+                                    s.accent(Accent::Own(u32::from(c) >> 8), cx);
+                                    cx.notify()
+                                },
+                            )),
+                        ))
+                        .child(
+                            div()
+                                .w(px(36.))
+                                .text_right()
+                                .child(format!("{:.0}°", self.hue * 360.)),
+                        ),
+                ),
+            )
+            .child(Divider)
+            .child(
+                across()
+                    .child(title(garden))
+                    .child(Badge::new(self.bloom(t.bloom))),
+            )
+            .child(
+                Blooms::new(
+                    "blooms",
+                    garden,
+                    Bloom::ALL.map(|b| (b, self.bloom(b))),
+                    t.bloom,
+                )
+                .on_change(cx.listener(|s, b: &Bloom, _, cx| {
+                    s.follow = false;
+                    cx.theme().with_bloom(*b).install(cx);
+                    cx.notify()
+                })),
+            )
+            .child(
+                Row::new(self.s("跟随强调色", "Follow the accent"))
+                    .detail(self.s(
+                        "换强调色时，光场一起换成相配的一套。",
+                        "The garden changes to the scheme that goes with it.",
+                    ))
+                    .child(
+                        Switch::new(
+                            "follow",
+                            self.s("跟随强调色", "Follow the accent"),
+                            self.follow,
+                        )
+                        .on_change(cx.listener(|s, on: &bool, _, cx| {
+                            s.follow = *on;
+                            s.accent(cx.theme().accent, cx);
+                            cx.notify()
+                        })),
+                    ),
+            )
+            .child(Divider)
+            .child(self.favorite_row(cx))
+    }
+    fn face_card(&self, cx: &mut Context<Self>) -> Group {
+        let t = cx.theme();
+        let name = self.s("界面字体", "Typeface");
+        Group::new()
+            .child(
+                across()
+                    .child(title(name))
+                    .child(Badge::new(self.face(t.face))),
+            )
+            .child(
+                Faces::new(
+                    "faces",
+                    name,
+                    self.faces.iter().map(|f| (*f, self.face(*f))),
+                    self.s("夏日 Aa 123", "Aa 夏 123"),
+                    t.face,
+                )
+                .on_change(cx.listener(|_, f: &Face, _, cx| {
+                    cx.theme().with_face(*f).install(cx);
+                    cx.notify()
+                })),
+            )
+            .child(note(
+                self.s(
+                    "只列出这台电脑装了的无衬线字体。西文字体缺的汉字由列表里的第一款中文字体补上。",
+                    "Only sans-serif faces found on this computer. Latin ones borrow their Chinese from the first in the list.",
+                ),
+                t,
+            ))
     }
     pub fn palette_card(&self, cx: &mut Context<Self>) -> Group {
         let t = cx.theme();
