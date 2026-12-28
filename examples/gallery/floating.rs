@@ -99,7 +99,7 @@ impl Gallery {
         );
         commands.push(
             Command::new(self.s("换一款界面字体", "Next typeface"))
-                .keywords("font sans face")
+                .keywords("font sans serif face")
                 .group(looks)
                 .icon(I::Edit),
         );

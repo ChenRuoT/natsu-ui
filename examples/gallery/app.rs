@@ -176,7 +176,13 @@ impl Gallery {
         let family = f.family();
         let known = [
             ("Noto Sans", "思源黑体"),
-            ("Source Han", "思源黑体"),
+            ("Source Han Sans", "思源黑体"),
+            ("Noto Serif", "思源宋体"),
+            ("Source Han Serif", "思源宋体"),
+            ("Songti", "宋体-简"),
+            ("STZhongsong", "华文中宋"),
+            ("STSong", "华文宋体"),
+            ("SimSun", "宋体"),
             ("HarmonyOS", "鸿蒙黑体"),
             ("PingFang", "苹方"),
             ("Alibaba", "阿里巴巴普惠体"),

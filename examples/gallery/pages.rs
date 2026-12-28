@@ -771,18 +771,24 @@ impl Gallery {
     }
     fn face_card(&self, cx: &mut Context<Self>) -> Group {
         let t = cx.theme();
-        let name = self.s("界面字体", "Typeface");
-        Group::new()
-            .child(
-                across()
-                    .child(title(name))
-                    .child(Badge::new(self.face(t.face))),
-            )
-            .child(
+        let mut card = Group::new().child(
+            across()
+                .child(title(self.s("界面字体", "Typeface")))
+                .child(Badge::new(self.face(t.face))),
+        );
+        for (id, serif, kind) in [
+            ("sans", false, self.s("无衬线", "Sans-serif")),
+            ("serif", true, self.s("衬线", "Serif")),
+        ] {
+            let faces: Vec<_> = self.faces.iter().filter(|f| f.serif() == serif).collect();
+            if faces.is_empty() {
+                continue;
+            }
+            card = card.child(note(kind, t)).child(
                 Faces::new(
-                    "faces",
-                    name,
-                    self.faces.iter().map(|f| (*f, self.face(*f))),
+                    id,
+                    kind,
+                    faces.into_iter().map(|f| (*f, self.face(*f))),
                     self.s("夏日 Aa 123", "Aa 夏 123"),
                     t.face,
                 )
@@ -790,14 +796,15 @@ impl Gallery {
                     cx.theme().with_face(*f).install(cx);
                     cx.notify()
                 })),
-            )
-            .child(note(
-                self.s(
-                    "只列出这台电脑装了的无衬线字体。西文字体缺的汉字由列表里的第一款中文字体补上。",
-                    "Only sans-serif faces found on this computer. Latin ones borrow their Chinese from the first in the list.",
-                ),
-                t,
-            ))
+            );
+        }
+        card.child(note(
+            self.s(
+                "只列出这台电脑装了的字体。西文字体缺的汉字由同一组的第一款中文字体补上。",
+                "Only faces found on this computer. Latin ones borrow their Chinese from the first in their group.",
+            ),
+            t,
+        ))
     }
     pub fn palette_card(&self, cx: &mut Context<Self>) -> Group {
         let t = cx.theme();

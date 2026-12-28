@@ -1,5 +1,5 @@
 use super::editor::{Editor, position};
-use crate::Theme;
+use crate::{Face, Theme};
 use gpui::{
     App, AvailableSpace, Bounds, ContentMask, Element, ElementId, ElementInputHandler, Entity,
     GlobalElementId, InspectorElementId, IntoElement, LayoutId, MouseButton, MouseMoveEvent,
@@ -26,9 +26,16 @@ impl TextElement {
     fn runs(&self, w: &Window, cx: &App) -> (SharedString, Vec<TextRun>) {
         let e = self.editor.read(cx);
         let style = w.text_style();
+        // Some faces with serifs have a bullet too small to see.
+        let veiled = e.setup.secret && !e.text.is_empty() && self.theme.face.serif();
+        let font = if veiled {
+            Face::SYSTEM.font()
+        } else {
+            style.font()
+        };
         let run = |len, color, underline| TextRun {
             len,
-            font: style.font(),
+            font: font.clone(),
             color,
             background_color: None,
             underline,
