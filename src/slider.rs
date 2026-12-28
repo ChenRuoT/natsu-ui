@@ -25,6 +25,7 @@ pub struct Slider {
     id: ElementId,
     name: SharedString,
     value: f32,
+    step: f32,
     change: Option<Change<f32>>,
     blocked: Option<SharedString>,
 }
@@ -34,9 +35,15 @@ impl Slider {
             id: id.into(),
             name: name.into(),
             value: unit(value),
+            step: 0.05,
             blocked: None,
             change: None,
         }
+    }
+    /// How far an arrow key goes, as a fraction of the whole.
+    pub fn step(mut self, fraction: f32) -> Self {
+        self.step = unit(fraction);
+        self
     }
     pub fn disabled(mut self, reason: impl Into<SharedString>) -> Self {
         self.blocked = Some(reason.into());
@@ -50,7 +57,7 @@ impl Slider {
 impl RenderOnce for Slider {
     fn render(self, w: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme();
-        let val = self.value;
+        let (val, step) = (self.value, self.step);
         let state = w
             .use_keyed_state((self.id.clone(), "drag"), cx, |_, _| {
                 Rc::new(Drag::default())
@@ -192,8 +199,8 @@ impl RenderOnce for Slider {
             })
             .on_key_down(move |e, w, cx| {
                 let v = match e.keystroke.key.as_str() {
-                    "left" | "down" => val - 0.05,
-                    "up" | "right" => val + 0.05,
+                    "left" | "down" => val - step,
+                    "up" | "right" => val + step,
                     "home" => 0.,
                     "end" => 1.,
                     _ => return,

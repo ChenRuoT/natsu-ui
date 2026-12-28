@@ -192,6 +192,14 @@ impl RenderOnce for Row {
             .min_h(px(32.))
             .child(
                 div()
+                    // A long detail wraps beside the control. Only when less
+                    // than this is left for it does the control move below.
+                    .when(self.detail.is_some(), |d| {
+                        d.flex_grow_1()
+                            .flex_shrink_1()
+                            .flex_basis(px(180.))
+                            .min_w_0()
+                    })
                     .flex()
                     .flex_col()
                     .gap(px(2.))

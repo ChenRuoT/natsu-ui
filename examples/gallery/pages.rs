@@ -33,6 +33,19 @@ pub fn title(name: &'static str) -> Div {
         .font_weight(FontWeight::SEMIBOLD)
         .child(name)
 }
+/// `t` on surfaces an app may bring along: 0 keeps the library's own.
+pub fn ground(t: Theme, choice: usize) -> Theme {
+    let (canvas, panel, ink) = match (choice, t.mode) {
+        (1, Mode::Light) => (0xf5efe3, 0xfffcf5, 0x352b20),
+        (1, Mode::Dark) => (0x1a1612, 0x26211b, 0xf0e8dc),
+        (2, Mode::Light) => (0xe9f0eb, 0xfafdfb, 0x1d2d25),
+        (2, Mode::Dark) => (0x0f1613, 0x18221d, 0xe0ebe4),
+        _ => return t,
+    };
+    let [canvas, panel, ink] = [canvas, panel, ink].map(|c| gpui::rgb(c).into());
+    t.with_ground(Ground { canvas, panel, ink })
+}
+
 impl Gallery {
     pub fn primary(&self, cx: &mut Context<Self>) -> Button {
         Button::new("run", self.s("开始运行", "Run demo"))
@@ -91,6 +104,7 @@ impl Gallery {
                 .map(|a| (a, self.color(a))),
             t.accent,
         )
+        .label(self.s("强调色", "Accent"))
         .on_change(cx.listener(|s, a: &Accent, _, cx| s.accent(*a, cx)))
     }
     pub fn frost_control(&self, cx: &mut Context<Self>) -> Div {
@@ -542,6 +556,7 @@ impl Gallery {
                 .child(self.sample(cx, true))
                 .child(self.scheme_card(cx))
                 .child(self.face_card(cx))
+                .child(self.ground_card(cx))
                 .child(
                     Group::new()
                         .child(
@@ -768,6 +783,73 @@ impl Gallery {
             )
             .child(Divider)
             .child(self.favorite_row(cx))
+    }
+    fn ground_card(&self, cx: &mut Context<Self>) -> Group {
+        let t = cx.theme();
+        let label = self.s("底色", "Surfaces");
+        let names = [
+            self.s("默认", "Default"),
+            self.s("暖纸", "Paper"),
+            self.s("松针", "Pine"),
+        ];
+        // Each picture stands on its own surfaces, not on the current ones.
+        let picture = |i: usize| {
+            let look = ground(t.with_mode(t.mode), i);
+            let line = |width: f32, ink| div().h(px(4.)).w(relative(width)).rounded_full().bg(ink);
+            div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap(px(6.))
+                .child(
+                    div()
+                        .w_full()
+                        .p(px(8.))
+                        .rounded(px(6.))
+                        .bg(look.canvas)
+                        .child(
+                            div()
+                                .p(px(8.))
+                                .flex()
+                                .flex_col()
+                                .gap(px(5.))
+                                .rounded(px(4.))
+                                .bg(look.panel)
+                                .child(line(0.6, look.text))
+                                .child(line(0.85, look.secondary))
+                                .child(line(0.3, look.active)),
+                        ),
+                )
+                .child(div().text_center().text_size(CAPTION).child(names[i]))
+                .into_any_element()
+        };
+        Group::new()
+            .child(
+                across()
+                    .child(title(label))
+                    .child(Badge::new(names[self.ground])),
+            )
+            .child(
+                Tiles::new(
+                    "ground",
+                    label,
+                    (0..names.len()).map(|i| (names[i], picture(i))),
+                    Some(self.ground),
+                )
+                .on_change(cx.listener(|s, i: &usize, _, cx| {
+                    s.ground = *i;
+                    let t = cx.theme();
+                    ground(t.with_mode(t.mode), *i).install(cx);
+                    cx.notify()
+                })),
+            )
+            .child(note(
+                self.s(
+                    "应用已有自己的底色时交给主题，文字、填充和状态色会重新算到清晰为止。",
+                    "An app with surfaces of its own hands them to the theme. Text, fills and status colours are worked out again until they are clear.",
+                ),
+                t,
+            ))
     }
     fn face_card(&self, cx: &mut Context<Self>) -> Group {
         let t = cx.theme();

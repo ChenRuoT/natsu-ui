@@ -176,9 +176,38 @@ pub fn secondary_ink(bg: Hsla, ink: Hsla) -> Hsla {
     bg.blend(fg.opacity((hi + 0.09).min(1.)))
 }
 
+/// The colours of a host that has its own. All of them are opaque.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ground {
+    /// Under everything.
+    pub canvas: Hsla,
+    /// Under grouped content.
+    pub panel: Hsla,
+    /// Text at full strength.
+    pub ink: Hsla,
+}
+/// The same hue, moved away from the ground until small text in it is legible.
+fn legible(color: Hsla, ground: Hsla) -> Hsla {
+    if contrast(ground, color) >= 4.5 {
+        return color;
+    }
+    let mut tone = Tone::of(u32::from(Rgba::from(color)) >> 8);
+    let away = if readable(ground).l > 0.5 {
+        0.01
+    } else {
+        -0.01
+    };
+    while contrast(ground, tone.ink()) < 4.6 && (0. ..=1.).contains(&tone.l) {
+        tone.l += away;
+    }
+    tone.ink()
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Theme {
     pub mode: Mode,
+    /// Set with [`Theme::with_ground`]. None for the library's own surfaces.
+    pub ground: Option<Ground>,
     pub accent: Accent,
     /// Colours of the garden. They never reach a control.
     pub bloom: Bloom,
@@ -231,6 +260,7 @@ impl Theme {
         let step = |day: f32, night: f32| ink.opacity(if dark { night } else { day });
         Self {
             mode,
+            ground: None,
             accent,
             bloom: Bloom::default(),
             face: Face::default(),
@@ -262,16 +292,67 @@ impl Theme {
             danger_fill: pair(0xc93340, 0xc73a46),
         }
     }
-    /// The same choices on a light or a dark page.
+    /// On the surfaces of the host. Inks and fills are worked out again from
+    /// them, and each is made lighter or darker until it can be read.
+    pub fn with_ground(self, ground: Ground) -> Self {
+        let Ground { canvas, panel, ink } = ground;
+        let dark = self.mode == Mode::Dark;
+        let step = |day: f32, night: f32| ink.opacity(if dark { night } else { day });
+        let fill = step(0.06, 0.08);
+        // Where text has the hardest time: a control on the nearer surface.
+        let near = readable(panel);
+        let worst = [canvas, panel]
+            .map(|base| base.blend(fill))
+            .into_iter()
+            .min_by(|a, b| contrast(*a, near).total_cmp(&contrast(*b, near)))
+            .unwrap_or(panel);
+        let text = legible(ink, worst);
+        let focus = legible(self.focus, worst);
+        Self {
+            ground: Some(ground),
+            canvas,
+            panel,
+            text,
+            secondary: secondary_ink(worst, text),
+            stroke: step(0.09, 0.10),
+            fill,
+            fill_hover: step(0.10, 0.13),
+            fill_pressed: step(0.15, 0.18),
+            raised: match (dark, canvas.l > panel.l) {
+                (true, _) => step(0., 0.17),
+                (_, true) => canvas,
+                _ => panel,
+            },
+            // Not mixed with the panel: under glass that is only a veil.
+            rail: step(0.26, 0.30),
+            focus,
+            active: if self.active == self.focus {
+                focus
+            } else {
+                self.active
+            },
+            wash: panel.blend(focus.opacity(if dark { 0.19 } else { 0.10 })),
+            success: legible(self.success, worst),
+            warning: legible(self.warning, worst),
+            danger: legible(self.danger, worst),
+            ..self
+        }
+    }
+    /// The same choices on a light or a dark page. A host's own ground belongs
+    /// to one of the two, so give it again.
     pub fn with_mode(self, mode: Mode) -> Self {
         Self::new(mode, self.accent)
             .with_bloom(self.bloom)
             .with_face(self.face)
     }
     pub fn with_accent(self, accent: Accent) -> Self {
-        Self::new(self.mode, accent)
+        let next = Self::new(self.mode, accent)
             .with_bloom(self.bloom)
-            .with_face(self.face)
+            .with_face(self.face);
+        match self.ground {
+            Some(ground) => next.with_ground(ground),
+            None => next,
+        }
     }
     pub fn with_bloom(self, bloom: Bloom) -> Self {
         Self { bloom, ..self }
@@ -341,6 +422,37 @@ mod tests {
                 }
                 assert!(contrast(t.danger_fill, rgb(0xffffff).into()) >= 4.5);
                 assert!(contrast(t.thumb, t.active) >= 2.4, "{mode:?} {accent:?}");
+            }
+        }
+    }
+    #[test]
+    fn a_host_ground_keeps_all_ink_legible() {
+        // From true black to a mid grey, and from white to a tinted paper.
+        let night = [0x000000, 0x0e1114, 0x1b1b1b, 0x332a40, 0x4d4d4d];
+        let day = [0xffffff, 0xf5f5f5, 0xf6f1e7, 0xe8eef7];
+        for (mode, pages, inks) in [
+            (Mode::Dark, &night[..], [0xebebeb, 0xdbe4f0]),
+            (Mode::Light, &day[..], [0x2e2e2e, 0x1b2533]),
+        ] {
+            for (page, ink) in pages.iter().flat_map(|p| inks.map(|i| (*p, i))) {
+                let (canvas, ink): (Hsla, Hsla) = (rgb(page).into(), rgb(ink).into());
+                for panel in [canvas, canvas.blend(ink.opacity(0.05))] {
+                    let ground = Ground { canvas, panel, ink };
+                    for accent in Accent::ALL {
+                        let t = Theme::new(mode, accent).with_ground(ground);
+                        for base in [canvas, panel] {
+                            let fill = base.blend(t.fill);
+                            for c in [t.text, t.secondary, t.focus, t.success, t.warning, t.danger]
+                            {
+                                let got = contrast(fill, c);
+                                assert!(got >= 4.5, "{page:06x} {accent:?} {c:?} {got}");
+                            }
+                        }
+                        // The ground outlives a new accent, but not the other mode.
+                        assert_eq!(t.with_accent(accent), t);
+                        assert_eq!(t.with_mode(mode).ground, None);
+                    }
+                }
             }
         }
     }

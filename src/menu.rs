@@ -240,6 +240,7 @@ impl Listing {
     }
     pub fn show(self, state: Entity<ListState>, w: &mut Window, cx: &mut App) -> AnyElement {
         let t = cx.theme();
+        let keys = overlay::owns_keys(cx);
         let s = state.read(cx);
         let trigger = s.bounds.get();
         let width = trigger.size.width.max(px(196.)).min(px(360.));
@@ -290,6 +291,7 @@ impl Listing {
         let filterable = self.filterable;
         let mut list = div()
             .id("options")
+            .key_context(keys)
             .role(Role::Menu)
             .aria_label(self.label.clone())
             .when(!filterable, |v| v.track_focus(&focus))
@@ -910,6 +912,7 @@ impl RenderOnce for Combobox {
             .min_w_0()
             .child(field)
             .child(measure(bounds.clone()))
+            .when(shown, |v| v.key_context(overlay::owns_keys(cx)))
             .on_key_down(move |e, w, cx| {
                 match (e.keystroke.key.as_str(), shown) {
                     ("down", false) => keys(true, 0, cx),

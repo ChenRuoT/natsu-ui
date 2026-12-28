@@ -172,6 +172,8 @@ impl RenderOnce for Switch {
             w.request_animation_frame();
         }
         let width = 16. + 20. * p * (1. - p);
+        let mut track = t.rail.blend(t.active.opacity(p));
+        track.a = t.rail.a + (1. - t.rail.a) * p;
         let moving = p > 0.001 && p < 0.999;
         let glass = material::Glass::lens(t.thumb, 0.62, px(8.), t);
         let kind = if moving {
@@ -219,7 +221,7 @@ impl RenderOnce for Switch {
                 div()
                     .relative()
                     .rounded(px(10.))
-                    .bg(t.rail.blend(t.active.opacity(p)))
+                    .bg(track)
                     .w(px(34.))
                     .h(px(20.))
                     .child(knob),
@@ -605,6 +607,7 @@ impl RenderOnce for Stepper {
 #[derive(IntoElement)]
 pub struct Swatches {
     id: ElementId,
+    label: Option<SharedString>,
     items: Vec<(Accent, SharedString)>,
     current: Accent,
     change: Option<Change<Accent>>,
@@ -618,27 +621,51 @@ impl Swatches {
     ) -> Self {
         Self {
             id: id.into(),
+            label: None,
             items: items.into_iter().map(|(a, s)| (a, s.into())).collect(),
             current,
             blocked: None,
             change: None,
         }
     }
+    /// What the colours are for, read out with them.
+    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
     disable_group!();
     change!(Accent);
 }
 impl RenderOnce for Swatches {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, w: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme();
         let locked = self.blocked.is_some();
+        let len = self.items.len();
+        let from = self.items.iter().position(|(a, _)| *a == self.current);
+        let from = from.unwrap_or(0);
+        let handles = roving(&self.id, len, from, w, cx);
+        let (focus, pick) = (handles.clone(), self.change.clone());
+        let accents: Vec<_> = self.items.iter().map(|(a, _)| *a).collect();
         let mut row = div()
             .id(self.id)
+            .role(Role::RadioGroup)
+            .when_some(self.label, |el, label| el.aria_label(label))
             .when(locked, |el| el.opacity(0.5))
             .flex()
             .flex_wrap()
             .gap(px(4.))
-            .mx(px(-5.));
-        for (i, (a, label)) in self.items.into_iter().enumerate() {
+            .mx(px(-5.))
+            .on_key_down(move |e, w, cx| {
+                let Some(next) = turn_to(&e.keystroke.key, from, len, |_| locked) else {
+                    return;
+                };
+                w.focus(&focus[next], cx);
+                if let Some(f) = &pick {
+                    f(&accents[next], w, cx)
+                }
+                cx.stop_propagation()
+            });
+        for (i, ((a, label), focus)) in self.items.into_iter().zip(handles).enumerate() {
             let selected = self.current == a;
             let f = self.change.clone();
             let p = Theme::new(t.mode, a);
@@ -651,8 +678,13 @@ impl RenderOnce for Swatches {
                             f(&a, w, cx)
                         }
                     })
-                    .base(Role::Button, t)
-                    .aria_selected(selected)
+                    .base(Role::RadioButton, t)
+                    .aria_toggled(if selected {
+                        Toggled::True
+                    } else {
+                        Toggled::False
+                    })
+                    .when(!locked, |v| v.track_focus(&focus).tab_stop(i == from))
                     .w(HEIGHT)
                     .rounded(px(14.))
                     .tooltip(move |_, cx| cx.new(|_| Tooltip::new(label.clone())).into())
@@ -675,7 +707,11 @@ impl RenderOnce for Swatches {
                                     .rounded(px(9.))
                                     .border_1()
                                     .border_color(t.stroke)
-                                    .bg(p.primary),
+                                    .bg(match a {
+                                        // The very colour that was picked.
+                                        Accent::Own(c) => gpui::rgb(c).into(),
+                                        _ => p.primary,
+                                    }),
                             ),
                     ),
             );

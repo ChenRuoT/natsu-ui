@@ -18,6 +18,36 @@ pub(crate) fn arrive(id: &'static str, rise: f32, body: Div) -> impl IntoElement
     )
 }
 
+const OPEN: &str = "NatsuOverlay";
+/// The key context of an open overlay. Shortcuts of the host are matched before
+/// any key listener, so its own Escape or Tab would win. Inside this context
+/// the plain keys that overlays use have no shortcut at all.
+pub(crate) fn owns_keys(cx: &mut App) -> &'static str {
+    let ours = |b: &gpui::KeyBinding| b.predicate().is_some_and(|p| p.to_string() == OPEN);
+    // The host may have replaced its whole keymap since.
+    if !cx.key_bindings().borrow().bindings().any(ours) {
+        cx.bind_keys(
+            [
+                "escape",
+                "tab",
+                "shift-tab",
+                "enter",
+                "space",
+                "up",
+                "down",
+                "left",
+                "right",
+                "home",
+                "end",
+                "pageup",
+                "pagedown",
+            ]
+            .map(|key| gpui::KeyBinding::new(key, gpui::NoAction, Some(OPEN))),
+        )
+    }
+    OPEN
+}
+
 /// Install once on the root (or on an overlay). Trap focus only inside a modal scope.
 pub fn focus_scope(handle: &FocusHandle, trap: bool) -> Div {
     let scope = handle.clone();
@@ -141,6 +171,7 @@ impl RenderOnce for Popover {
         let t = cx.theme();
         let body = focus_scope(&focus, true)
             .id(self.id)
+            .key_context(owns_keys(cx))
             .role(Role::Dialog)
             .aria_label(self.title.clone())
             .w(px(278.))
@@ -241,6 +272,7 @@ impl RenderOnce for Dialog {
         let accept = finish.clone();
         let dialog = focus_scope(&focus, true)
             .id(self.id)
+            .key_context(owns_keys(cx))
             .role(Role::Dialog)
             .aria_label(self.title.clone())
             .occlude()

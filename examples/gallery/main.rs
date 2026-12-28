@@ -300,6 +300,12 @@ fn main() {
                             looks.push((format!("bloom-{i}-{label}"), t, Page::Lab));
                         }
                     }
+                    for (i, name) in [(1, "paper"), (2, "pine")] {
+                        for (mode, label) in [(Mode::Light, "light"), (Mode::Dark, "dark")] {
+                            let t = pages::ground(base.with_mode(mode), i);
+                            looks.push((format!("ground-{name}-{label}"), t, Page::Overview));
+                        }
+                    }
                     let faces = cx.update(|cx| Face::installed(cx));
                     for (i, f) in faces.into_iter().enumerate() {
                         let t = base.with_mode(Mode::Light).with_face(f);

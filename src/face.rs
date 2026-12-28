@@ -89,6 +89,12 @@ impl Face {
     pub const fn han(self) -> Option<&'static str> {
         self.han
     }
+    /// The known face a host has stored by its `family`, installed or not.
+    pub fn named(family: &str) -> Option<Self> {
+        let known = [&HAN[..], &LATIN, &SERIF_HAN, &SERIF_LATIN];
+        let mut names = known.into_iter().flatten().copied().flatten();
+        names.find(|name| **name == family).map(|n| Self::new(n))
+    }
     /// Whether this is one of the known faces with serifs.
     pub fn serif(self) -> bool {
         let mut known = SERIF_HAN.iter().chain(&SERIF_LATIN);
@@ -158,6 +164,8 @@ mod tests {
             ]
         );
         assert_eq!(faces.iter().filter(|f| f.serif()).count(), 2);
+        assert_eq!(Face::named("SimSun"), Some(Face::new("SimSun")));
+        assert_eq!(Face::named("Comic Sans MS"), None);
         assert_eq!(faces[2].font().family, "Bahnschrift");
         assert!(faces[2].font().fallbacks.is_some() && faces[0].font().fallbacks.is_none());
         // The first one never has serifs, and Chinese may come from the other kind.

@@ -234,6 +234,7 @@ impl RenderOnce for CommandPalette {
         let (typed, keys, escape, outside) = (state.clone(), state.clone(), close.clone(), close);
         let body = div()
             .id(self.id)
+            .key_context(overlay::owns_keys(cx))
             .role(Role::Dialog)
             .aria_label(self.label.clone())
             .w(px(520.))

@@ -381,6 +381,7 @@ impl RenderOnce for Drawer {
         let width = self.width.min(view.width - px(32.));
         let body = focus_scope(&focus, true)
             .id(self.id)
+            .key_context(overlay::owns_keys(cx))
             .role(Role::Dialog)
             .aria_label(self.title.clone())
             .occlude()

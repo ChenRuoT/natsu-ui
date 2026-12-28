@@ -528,6 +528,7 @@ impl RenderOnce for DatePanel {
         let (outside, escape, change) = (done.clone(), done.clone(), self.change);
         focus_scope(&focus, true)
             .id(self.id)
+            .key_context(overlay::owns_keys(cx))
             .role(Role::Dialog)
             .aria_label(self.label.clone())
             .occlude()

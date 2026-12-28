@@ -1,4 +1,4 @@
-# Natsu UI 0.4 组件索引
+# Natsu UI 0.5 组件索引
 
 [交互陈列源码](../examples/gallery/) · [运行和测试](../proof/README.md) · [原生设计与历史样稿](design.zh-CN.md) · [研究资料](references/README.md) · [第五轮架构草案](study-5.md)
 
@@ -48,7 +48,7 @@
 | 需要说明的互斥选项 | [RadioGroup](../src/pick.rs) · `RadioGroup::new(id, label, choices, index).cards()` | 默认逐行排列，cards 改为并排卡片。方向键跳过禁用项。 |
 | 多个筛选条件 | `Chips::new(id, label, choices, selected).on_toggle(f)` | 回调给出被按下的那一项，是否选中由宿主更新。 |
 | 整数 | `Stepper::new(id, value, 1..=8, less, more)` | 两端自动禁用。传入范围内的值。 |
-| 连续值 | [Slider](../src/slider.rs) · `Slider::new(id, label, fraction)` | 0 到 1。按住时旋钮变成镜片，方向键每步 5%。只读用 Progress。 |
+| 连续值 | [Slider](../src/slider.rs) · `Slider::new(id, label, fraction)` | 0 到 1。按住时旋钮变成镜片，方向键每步 5%，用 `step(fraction)` 改成别的步长。只读用 Progress。 |
 
 ## 日期与时间
 
@@ -124,7 +124,8 @@
 
 | 需要 | 组件与最短调用 | 行为和边界 |
 | --- | --- | --- |
-| 选强调色 | [Swatches](../src/choice.rs) · `Swatches::new(id, items, accent)` | items 为强调色与本地化名称的二元组。 |
+| 选强调色 | [Swatches](../src/choice.rs) · `Swatches::new(id, items, accent).label(name)` | items 为强调色与本地化名称的二元组。整排只占一个 Tab 停靠点，方向键移动。`Accent::Own` 按原色显示。 |
+| 看图选一种 | [Tiles](../src/scheme.rs) · `Tiles::new(id, label, items, index)` | items 为名称与宿主画好的图。放不下时换行，方向键移动。当前值不在其中时传 None。width 改每格宽度。 |
 | 选光场配色 | [Blooms](../src/scheme.rs) · `Blooms::new(id, label, items, bloom)` | 每格用自己的颜色画一小片花。当前值不在其中时不选中任何一格。 |
 | 选字体 | `Faces::new(id, label, items, sample, face)` | 每格用自己的字体写样字。items 通常来自 `Face::installed(cx)`。 |
 
@@ -197,10 +198,29 @@ div().font(cx.theme().face.font()).child(…)
 
 - 库不附带字体，也不下载字体。列表先排无衬线体，再排衬线体，用 `face.serif()` 分组。Inter、Georgia 这类没有汉字的字体会自动配上同一组里的第一款中文字体，同组没有就用另一组的。
 - 第一项总是无衬线体或系统字体，适合当默认值。宋体和华文宋体笔画细，小字偏淡，长时间看建议用思源宋体。衬线体下密码框的圆点改用系统字体，因为思源宋体的圆点太小。
-- 保存用户选择时存 `face.family()`，下次在 `Face::installed` 的结果里找回。字体被卸载时找不到，退回第一项。
+- 保存用户选择时存 `face.family()`，下次用 `Face::named(&saved)` 还原，不认识的名字返回 None。它不检查字体是否还在，需要时再到 `Face::installed` 的结果里核对。
 - 微软雅黑只有常规和粗体，没有中间字重，中等字重会显示成常规。
 - 悬停提示画在根视图之外，字体由它自己从主题读取。宿主自己的提示或拖动预览同样要写 `.font(cx.theme().face.font())`。
 - `Accent` 增加了自选色，不能再用 `as usize` 转成序号，请在 `Accent::ALL` 里查找。
+
+## 使用应用已有的底色
+
+应用有自己的主题时，把两层底色和正文颜色交给库，其余颜色由库推算。
+
+```rust
+use natsu_ui::{ActiveTheme, Ground};
+
+cx.theme().with_ground(Ground {
+    canvas: page_color,  // 页面
+    panel: card_color,   // 页面上的分组，比页面略近
+    ink: text_color,
+}).install(cx);
+```
+
+- 次要文字、填充、描边、开关轨道都重新计算。焦点色和成功、警告、错误色在新底色上不够清晰时会调亮或调暗。
+- 玻璃窗口也要传实色，即透明度调到 100% 时的样子。分组会自己留出半透明的底。
+- `with_accent`、`with_bloom`、`with_face` 保留底色。`with_mode` 会丢掉它，因为一套底色只属于浅色或深色，换过之后请重新传入。
+- 应用支持按项目换主题时，在 render 开头算出主题，与当前全局值不同才安装，避免每帧刷新窗口。
 
 ## 材质和兼容性
 
@@ -216,6 +236,7 @@ div().font(cx.theme().face.font()).child(…)
 
 - 文本框的键位上下文是 `TextInput`。宿主的单键快捷键请加上 `!TextInput` 条件，否则打字时会触发。
 - 录制快捷键时，按键会在宿主的绑定之前被截获。
+- 菜单、浮层、对话框、抽屉和命令面板打开时，Esc、Tab、回车、空格、方向键、Home、End 和翻页键归它们使用，宿主对这些键的绑定暂不触发。所以 Esc 先关下拉列表，再按一次才轮到宿主关页面。带 Ctrl、Alt 的组合不受影响。
 - `gpui::*` 与 `natsu_ui::*` 同时整体导入时，`Menu` 和 `MenuItem` 会重名，请单独 `use natsu_ui::{Menu, MenuItem}`。
 
 可编译的完整用例在[陈列目录](../examples/gallery/)：[外壳](../examples/gallery/app.rs)、[按钮与图标](../examples/gallery/pages.rs)、[输入与布局](../examples/gallery/forms.rs)、[导航与数据](../examples/gallery/browse.rs)、[反馈与浮层](../examples/gallery/floating.rs)。

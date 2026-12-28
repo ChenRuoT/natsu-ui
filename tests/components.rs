@@ -928,3 +928,133 @@ fn a_look_is_chosen_by_pointer_and_keys(cx: &mut TestAppContext) {
     click(cx, "Moon");
     assert_eq!(bloom(cx), Bloom::Hydrangea);
 }
+
+gpui::actions!(host, [Leave, Onward]);
+#[gpui::test]
+fn an_open_overlay_keeps_its_keys_from_the_host(cx: &mut TestAppContext) {
+    #[derive(Default)]
+    struct Host {
+        left: usize,
+        moved: usize,
+        open: bool,
+        choice: usize,
+    }
+    cx.update(|cx| {
+        cx.bind_keys([
+            gpui::KeyBinding::new("escape", Leave, Some("Host")),
+            gpui::KeyBinding::new("tab", Onward, Some("Host")),
+        ])
+    });
+    let (view, cx) = stage(cx, Host::default(), |s, cx| {
+        div()
+            .key_context("Host")
+            .on_action(cx.listener(|v, _: &Leave, _, _| v.s.left += 1))
+            .on_action(cx.listener(|v, _: &Onward, _, _| v.s.moved += 1))
+            .child(
+                Select::new("size", "Size", ["Small", "Large"], s.choice)
+                    .on_change(set(cx, |s: &mut Host, i| s.choice = *i)),
+            )
+            .when(s.open, |v| {
+                let close = cx.listener(|v, _: &(), _, cx| {
+                    v.s.open = false;
+                    cx.notify()
+                });
+                v.child(
+                    Popover::new("more", point(px(40.), px(80.)), "More", move |w, cx| {
+                        close(&(), w, cx)
+                    })
+                    .child(Button::new("one", "One"))
+                    .child(Button::new("two", "Two")),
+                )
+            })
+    });
+    let host = |cx: &mut V| view.read_with(cx, |v, _| (v.s.left, v.s.moved));
+    cx.update(|w, _| w.activate_window());
+    click(cx, "Size");
+    assert!(seen(cx, "Large"));
+    // Escape closes the list and nothing behind it.
+    keys(cx, "escape");
+    assert!(!seen(cx, "Large"));
+    assert_eq!(host(cx), (0, 0));
+    keys(cx, "escape tab");
+    assert_eq!(host(cx), (1, 1));
+    // Tab stays inside a popover. A host that replaces its keymap changes nothing.
+    cx.update(|_, cx| {
+        cx.clear_key_bindings();
+        cx.bind_keys([
+            gpui::KeyBinding::new("escape", Leave, Some("Host")),
+            gpui::KeyBinding::new("tab", Onward, Some("Host")),
+        ])
+    });
+    view.update(cx, |v, cx| {
+        v.s.open = true;
+        cx.notify()
+    });
+    settle(cx);
+    keys(cx, "tab tab tab");
+    assert_eq!(host(cx), (1, 1));
+    keys(cx, "escape");
+    assert!(!seen(cx, "One"));
+    assert_eq!(host(cx), (1, 1));
+}
+
+#[gpui::test]
+fn swatches_and_tiles_are_one_stop_each(cx: &mut TestAppContext) {
+    struct Picks {
+        accent: Accent,
+        tile: Option<usize>,
+    }
+    let picks = Picks {
+        accent: Accent::Own(0x336699),
+        tile: None,
+    };
+    let (view, cx) = stage(cx, picks, |s, cx| {
+        let accents = [Accent::Rose, Accent::Mint, Accent::Slate];
+        let tiles = ["Wide", "Tall"].map(|n| (n, div().h(px(30.)).into_any_element()));
+        div()
+            .w(px(420.))
+            .child(
+                Swatches::new("ink", accents.map(|a| (a, format!("{a:?}"))), s.accent)
+                    .on_change(set(cx, |s: &mut Picks, a| s.accent = *a)),
+            )
+            .child(
+                Tiles::new("shape", "Shape", tiles, s.tile)
+                    .width(px(90.))
+                    .on_change(set(cx, |s: &mut Picks, i| s.tile = Some(*i))),
+            )
+            .child(
+                Row::new("Row")
+                    .detail("A long explanation that has to wrap beside its control. ".repeat(4))
+                    .child(Button::new("beside", "Beside")),
+            )
+            .child(
+                Row::new("Row").child(
+                    div()
+                        .w(px(330.))
+                        .flex()
+                        .justify_end()
+                        .child(Button::new("near", "Near")),
+                ),
+            )
+    });
+    cx.update(|w, _| w.activate_window());
+    click(cx, "Mint");
+    keys(cx, "right");
+    assert_eq!(view.read_with(cx, |v, _| v.s.accent), Accent::Slate);
+    // One Tab leaves the swatches and arrives at the first tile.
+    cx.update(|w, cx| w.focus_next(cx));
+    keys(cx, "right");
+    assert_eq!(view.read_with(cx, |v, _| v.s.tile), Some(1));
+    settle(cx);
+    let tile = cx.debug_bounds("Wide").unwrap();
+    assert_eq!(tile.size.width, px(90.));
+    // A control stays at the end of its row, whether the text is long or the
+    // control leaves little room for a short one.
+    for control in ["Beside", "Near"] {
+        let at = cx.debug_bounds(control).unwrap();
+        assert!(
+            (at.right() - tile.left() - px(420.)).abs() < px(1.),
+            "{control}"
+        );
+    }
+}

@@ -6,33 +6,59 @@ use crate::{
     *,
 };
 use gpui::{
-    AnyElement, App, Bounds, ElementId, Hsla, Role, SharedString, Toggled, Window, canvas, div,
-    fill, point, prelude::*, px, size,
+    AnyElement, App, Bounds, ElementId, Hsla, Pixels, Role, SharedString, Toggled, Window, canvas,
+    div, fill, point, prelude::*, px, size,
 };
 use std::rc::Rc;
 
-/// Tiles in a row that wraps, one of them chosen. Arrow keys move the choice.
-struct Tiles {
+/// One of several pictures, in rows that wrap. The host draws what is in each
+/// tile. Arrow keys move the choice.
+#[derive(IntoElement)]
+pub struct Tiles {
     id: ElementId,
     label: SharedString,
+    items: Vec<(SharedString, AnyElement)>,
     selected: Option<usize>,
+    width: Pixels,
     blocked: Option<SharedString>,
-    pick: Option<Change<usize>>,
+    change: Option<Change<usize>>,
 }
 impl Tiles {
-    fn show(
-        self,
-        tiles: Vec<(SharedString, AnyElement)>,
-        w: &mut Window,
-        cx: &mut App,
-    ) -> impl IntoElement + use<> {
+    /// Every item has the name that is read out, and its picture. `selected`
+    /// is None while something outside of this list is chosen.
+    pub fn new(
+        id: impl Into<ElementId>,
+        label: impl Into<SharedString>,
+        items: impl IntoIterator<Item = (impl Into<SharedString>, AnyElement)>,
+        selected: Option<usize>,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            label: label.into(),
+            items: items.into_iter().map(|(s, el)| (s.into(), el)).collect(),
+            selected,
+            width: px(142.),
+            blocked: None,
+            change: None,
+        }
+    }
+    /// Of one tile, with its padding.
+    pub fn width(mut self, width: Pixels) -> Self {
+        self.width = width;
+        self
+    }
+    disable_group!();
+    change!(usize);
+}
+impl RenderOnce for Tiles {
+    fn render(self, w: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme();
-        let len = tiles.len();
+        let len = self.items.len();
         // Without a choice the first tile is where the Tab key arrives.
         let from = self.selected.unwrap_or(0);
         let handles = roving(&self.id, len, from, w, cx);
         let locked = self.blocked.is_some();
-        let (focus, pick) = (handles.clone(), self.pick.clone());
+        let (focus, pick) = (handles.clone(), self.change.clone());
         let mut row = div()
             .id(self.id)
             .role(Role::RadioGroup)
@@ -51,11 +77,11 @@ impl Tiles {
                 }
                 cx.stop_propagation()
             });
-        for (i, ((name, body), focus)) in tiles.into_iter().zip(handles).enumerate() {
+        for (i, ((name, body), focus)) in self.items.into_iter().zip(handles).enumerate() {
             let on = self.selected == Some(i);
             let mut action = Action::new(i, name);
             action.blocked = self.blocked.clone();
-            let pick = self.pick.clone();
+            let pick = self.change.clone();
             row = row.child(
                 action
                     .listen(move |_, w, cx| {
@@ -68,7 +94,7 @@ impl Tiles {
                     .when(!locked, |v| v.track_focus(&focus).tab_stop(i == from))
                     .when(locked, |v| v.opacity(0.5))
                     .h_auto()
-                    .w(px(142.))
+                    .w(self.width)
                     .overflow_hidden()
                     .flex_col()
                     .p(px(6.))
@@ -164,7 +190,7 @@ impl Blooms {
     change!(Bloom);
 }
 impl RenderOnce for Blooms {
-    fn render(self, w: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme();
         let tiles = self
             .items
@@ -179,18 +205,14 @@ impl RenderOnce for Blooms {
                     .child(div().text_size(CAPTION).child(name.clone()));
                 (name.clone(), body.into_any_element())
             })
-            .collect();
-        Tiles {
-            id: self.id,
-            label: self.label,
-            selected: self.items.iter().position(|(b, _)| *b == self.current),
-            blocked: self.blocked,
-            pick: self.change.map(|f| {
-                Rc::new(move |i: &usize, w: &mut Window, cx: &mut App| f(&self.items[*i].0, w, cx))
-                    as Change<usize>
-            }),
-        }
-        .show(tiles, w, cx)
+            .collect::<Vec<_>>();
+        let selected = self.items.iter().position(|(b, _)| *b == self.current);
+        let mut pick = Tiles::new(self.id, self.label, tiles, selected);
+        pick.blocked = self.blocked;
+        pick.change = self
+            .change
+            .map(|f| -> Change<usize> { Rc::new(move |i, w, cx| f(&self.items[*i].0, w, cx)) });
+        pick
     }
 }
 
@@ -228,7 +250,7 @@ impl Faces {
     change!(Face);
 }
 impl RenderOnce for Faces {
-    fn render(self, w: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme();
         let tiles = self
             .items
@@ -257,17 +279,13 @@ impl RenderOnce for Faces {
                     );
                 (name.clone(), body.into_any_element())
             })
-            .collect();
-        Tiles {
-            id: self.id,
-            label: self.label,
-            selected: self.items.iter().position(|(f, _)| *f == self.current),
-            blocked: self.blocked,
-            pick: self.change.map(|f| {
-                Rc::new(move |i: &usize, w: &mut Window, cx: &mut App| f(&self.items[*i].0, w, cx))
-                    as Change<usize>
-            }),
-        }
-        .show(tiles, w, cx)
+            .collect::<Vec<_>>();
+        let selected = self.items.iter().position(|(f, _)| *f == self.current);
+        let mut pick = Tiles::new(self.id, self.label, tiles, selected);
+        pick.blocked = self.blocked;
+        pick.change = self
+            .change
+            .map(|f| -> Change<usize> { Rc::new(move |i, w, cx| f(&self.items[*i].0, w, cx)) });
+        pick
     }
 }

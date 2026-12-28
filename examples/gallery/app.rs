@@ -98,6 +98,8 @@ pub struct Gallery {
     pub faces: Vec<Face>,
     /// The garden changes along with the accent.
     pub follow: bool,
+    /// Which surfaces the page stands on, of [`crate::pages::ground`].
+    pub ground: usize,
     pub hue: f32,
     side: ScrollHandle,
     seek: bool,
@@ -152,6 +154,7 @@ impl Gallery {
             toasts: vec![],
             faces: Face::installed(cx),
             follow: false,
+            ground: 0,
             hue: 0.56,
             side: ScrollHandle::new(),
             seek: false,
@@ -435,6 +438,7 @@ impl Gallery {
     }
     fn header(&self, w: &Window, cx: &mut Context<Self>) -> Div {
         let t = cx.theme();
+        let ground = self.ground;
         let (_, cn, en, _) = PAGES[self.page as usize];
         let whole = Reach::effective(cx) == Reach::Window;
         div()
@@ -477,8 +481,8 @@ impl Gallery {
                             usize::from(t.mode == Mode::Dark),
                         )
                         .on_change(move |i, _, cx| {
-                            t.with_mode(if *i == 0 { Mode::Light } else { Mode::Dark })
-                                .install(cx)
+                            let mode = if *i == 0 { Mode::Light } else { Mode::Dark };
+                            crate::pages::ground(t.with_mode(mode), ground).install(cx)
                         }),
                     ),
             )
