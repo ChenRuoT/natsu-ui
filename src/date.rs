@@ -159,7 +159,8 @@ impl Calendar {
         (self.from, self.until) = (from, until);
         self
     }
-    pub(crate) fn track_focus(mut self, handle: &gpui::FocusHandle) -> Self {
+    /// Put the focus on the days from the host, e.g. when a popover opens.
+    pub fn track_focus(mut self, handle: &gpui::FocusHandle) -> Self {
         self.focus = Some(handle.clone());
         self
     }

@@ -299,6 +299,11 @@ impl Icon {
         self
     }
 }
+impl From<IconName> for Icon {
+    fn from(name: IconName) -> Self {
+        Self::new(name)
+    }
+}
 impl RenderOnce for Icon {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         svg()

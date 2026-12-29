@@ -21,3 +21,22 @@ impl SettingsView {
     }
 }
 RUST
+grep -q unfold_connections "$src/settings/pages/connections.rs" || cat >> "$src/settings/pages/connections.rs" <<'RUST'
+
+impl SettingsView {
+    /// For the probe: every folded part of this page open.
+    pub(crate) fn unfold_connections(&mut self) {
+        let state = &mut self.connections;
+        (state.adding, state.advanced, state.url) = (true, true, true);
+    }
+}
+RUST
+grep -q unfold_mobile "$src/settings/pages/mobile.rs" || cat >> "$src/settings/pages/mobile.rs" <<'RUST'
+
+impl SettingsView {
+    /// For the probe: every folded part of this page open.
+    pub(crate) fn unfold_mobile(&mut self) {
+        self.mobile.away = true;
+    }
+}
+RUST

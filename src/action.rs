@@ -1,6 +1,7 @@
 use crate::*;
 use gpui::{
-    App, ClickEvent, Div, ElementId, Role, SharedString, Stateful, Window, div, prelude::*, px,
+    App, ClickEvent, Div, ElementId, FocusHandle, Role, SharedString, Stateful, Window, div,
+    prelude::*, px,
 };
 
 /// A press that more than one element can report.
@@ -12,6 +13,8 @@ pub(crate) struct Action {
     pub name: SharedString,
     pub blocked: Option<SharedString>,
     handler: Option<Handler>,
+    focus: Option<FocusHandle>,
+    selector: Option<String>,
 }
 impl Action {
     pub fn new(id: impl Into<ElementId>, name: impl Into<SharedString>) -> Self {
@@ -20,6 +23,8 @@ impl Action {
             name: name.into(),
             blocked: None,
             handler: None,
+            focus: None,
+            selector: None,
         }
     }
     pub fn listen(
@@ -29,12 +34,13 @@ impl Action {
         self.handler = Some(Box::new(handler));
         self
     }
-    pub fn base(self, role: Role, t: Theme) -> Stateful<Div> {
+    pub fn base(mut self, role: Role, t: Theme) -> Stateful<Div> {
+        let selector = self.selector.take();
         let view = div()
             .id(self.id)
             .role(role)
             .aria_label(self.name.clone())
-            .debug_selector(|| self.name.to_string())
+            .debug_selector(|| selector.unwrap_or_else(|| self.name.to_string()))
             .h(HEIGHT)
             .flex_none()
             .flex()
@@ -51,6 +57,7 @@ impl Action {
             return view.aria_description(reason).cursor_not_allowed();
         }
         view.tab_index(0)
+            .when_some(self.focus, |el, f| el.track_focus(&f.tab_stop(true)))
             .cursor_pointer()
             .focus_visible(move |s| s.border_color(t.focus))
             .when_some(self.handler, |el, f| el.on_click(f))
@@ -68,6 +75,18 @@ macro_rules! action_methods {
         }
         pub fn disabled(mut self, reason: impl Into<SharedString>) -> Self {
             self.action.blocked = Some(reason.into());
+            self
+        }
+        /// Focus it from the host, e.g. the safe answer of a confirmation.
+        pub fn track_focus(mut self, focus: &FocusHandle) -> Self {
+            self.action.focus = Some(focus.clone());
+            self
+        }
+        /// What tests look it up by, instead of its name. Same as in GPUI.
+        pub fn debug_selector(mut self, f: impl FnOnce() -> String) -> Self {
+            if cfg!(any(test, debug_assertions)) {
+                self.action.selector = Some(f());
+            }
             self
         }
     };
@@ -118,12 +137,15 @@ enum Variant {
     Secondary,
     Ghost,
     Danger,
+    QuietDanger,
 }
 #[derive(IntoElement)]
 pub struct Button {
     action: Action,
     kind: Variant,
-    icon: Option<IconName>,
+    icon: Option<Icon>,
+    text: Option<SharedString>,
+    wide: bool,
     pending: bool,
 }
 impl Button {
@@ -132,6 +154,8 @@ impl Button {
             action: Action::new(id, name),
             kind: Variant::default(),
             icon: None,
+            text: None,
+            wide: false,
             pending: false,
         }
     }
@@ -147,8 +171,26 @@ impl Button {
         self.kind = Variant::Danger;
         self
     }
-    pub fn icon(mut self, icon: IconName) -> Self {
-        self.icon = Some(icon);
+    /// Destroys something, but is not what the page is about: Remove in a row,
+    /// or beside a filled answer. Only the label is red.
+    pub fn quiet_danger(mut self) -> Self {
+        self.kind = Variant::QuietDanger;
+        self
+    }
+    /// One of the library's, or the host's own with [`Icon::custom`].
+    pub fn icon(mut self, icon: impl Into<Icon>) -> Self {
+        self.icon = Some(icon.into());
+        self
+    }
+    /// A shorter label where the surroundings say the rest, such as Remove in
+    /// the row of a project. The full name stays with screen readers.
+    pub fn text(mut self, text: impl Into<SharedString>) -> Self {
+        self.text = Some(text.into());
+        self
+    }
+    /// As wide as its container. A long label is cut off at the end.
+    pub fn wide(mut self) -> Self {
+        self.wide = true;
         self
     }
     pub fn loading(mut self, loading: bool) -> Self {
@@ -160,7 +202,7 @@ impl Button {
 impl RenderOnce for Button {
     fn render(mut self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = cx.theme();
-        let label = self.action.name.clone();
+        let label = self.text.unwrap_or_else(|| self.action.name.clone());
         let disabled = self.action.blocked.is_some();
         let (bg, fg, hover, pressed) = match self.kind {
             _ if disabled => (t.fill, t.secondary, t.fill, t.fill),
@@ -171,6 +213,7 @@ impl RenderOnce for Button {
                 t.danger_fill.blend(gpui::black().opacity(0.08)),
                 t.danger_fill.blend(gpui::black().opacity(0.16)),
             ),
+            Variant::QuietDanger => (t.fill, t.danger, t.fill_hover, t.fill_pressed),
             Variant::Secondary => (t.fill, t.text, t.fill_hover, t.fill_pressed),
             Variant::Ghost => (
                 gpui::transparent_black(),
@@ -185,14 +228,17 @@ impl RenderOnce for Button {
         let contents = div()
             .flex()
             .items_center()
+            .min_w_0()
             .gap(px(6.))
-            .when_some(self.icon, |el, i| el.child(Icon::new(i).small().ink(fg)))
-            .child(label);
+            .when_some(self.icon, |el, i| el.child(i.small().ink(fg)))
+            .child(div().min_w_0().truncate().child(label));
         let filled = !disabled && matches!(self.kind, Variant::Primary | Variant::Danger);
         let base = self
             .action
             .base(Role::Button, t)
             .px(px(12.))
+            .max_w_full()
+            .when(self.wide, |b| b.w_full())
             .bg(bg)
             .text_color(fg)
             .font_weight(gpui::FontWeight::MEDIUM)
@@ -221,16 +267,20 @@ impl RenderOnce for Button {
 #[derive(IntoElement)]
 pub struct IconButton {
     action: Action,
-    icon: IconName,
+    icon: Icon,
     selected: bool,
     shortcut: Option<SharedString>,
     compact: bool,
 }
 impl IconButton {
-    pub fn new(id: impl Into<ElementId>, name: impl Into<SharedString>, icon: IconName) -> Self {
+    pub fn new(
+        id: impl Into<ElementId>,
+        name: impl Into<SharedString>,
+        icon: impl Into<Icon>,
+    ) -> Self {
         Self {
             action: Action::new(id, name),
-            icon,
+            icon: icon.into(),
             selected: false,
             shortcut: None,
             compact: false,
@@ -275,7 +325,7 @@ impl RenderOnce for IconButton {
                     .active(move |s| s.bg(t.fill_pressed))
             })
             .tooltip(move |_, cx| cx.new(|_| tip.clone()).into())
-            .child(Icon::new(self.icon).ink(ink))
+            .child(self.icon.ink(ink))
     }
 }
 

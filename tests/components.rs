@@ -1058,3 +1058,61 @@ fn swatches_and_tiles_are_one_stop_each(cx: &mut TestAppContext) {
         );
     }
 }
+
+#[gpui::test]
+fn a_button_shows_less_than_it_is_called(cx: &mut TestAppContext) {
+    struct Row {
+        focus: gpui::FocusHandle,
+        runs: usize,
+    }
+    let focus = cx.update(|cx| cx.focus_handle());
+    let (view, cx) = stage(
+        cx,
+        Row {
+            focus: focus.clone(),
+            runs: 0,
+        },
+        |s, cx| {
+            let add = || {
+                cx.listener(|v: &mut Stage<Row>, _: &gpui::ClickEvent, _, cx| {
+                    v.s.runs += 1;
+                    cx.notify()
+                })
+            };
+            let long = "A name that goes on for much longer than its narrow container";
+            div()
+                .child(
+                    div().flex().child(
+                        Button::new("remove", "Remove the sample project")
+                            .text("Remove")
+                            .icon(Icon::custom("host/trash.svg"))
+                            .quiet_danger()
+                            .track_focus(&s.focus)
+                            .on_click(add()),
+                    ),
+                )
+                .child(
+                    div()
+                        .w(px(120.))
+                        .child(Button::new("wide", "Wide").text(long).wide()),
+                )
+                .child(
+                    IconButton::new("pin", "Pin", Icon::custom("host/pin.svg"))
+                        .debug_selector(|| "pin-row".into())
+                        .on_click(add()),
+                )
+        },
+    );
+    let short = cx.debug_bounds("Remove the sample project").unwrap();
+    assert!(short.size.width < px(110.), "{short:?}");
+    assert_eq!(cx.debug_bounds("Wide").unwrap().size.width, px(120.));
+    click(cx, "Remove the sample project");
+    click(cx, "pin-row");
+    // The host decides where the focus starts, and Return answers there.
+    cx.update(|w, cx| w.focus(&focus, cx));
+    keys(cx, "enter");
+    cx.simulate_event(gpui::KeyUpEvent {
+        keystroke: gpui::Keystroke::parse("enter").unwrap(),
+    });
+    view.read_with(cx, |v, _| assert_eq!(v.s.runs, 3));
+}

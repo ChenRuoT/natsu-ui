@@ -468,6 +468,20 @@ impl Gallery {
                                         })),
                                 )
                                 .child(
+                                    Button::new(
+                                        "remove",
+                                        self.s("移除示例项目", "Remove the sample project"),
+                                    )
+                                    .text(self.s("移除", "Remove"))
+                                    .quiet_danger()
+                                    .on_click(cx.listener(
+                                        |s, _, _, cx| {
+                                            s.dialog = true;
+                                            cx.notify()
+                                        },
+                                    )),
+                                )
+                                .child(
                                     Button::new("disabled", self.s("不可用", "Unavailable"))
                                         .disabled(self.s("只读示例", "Read only")),
                                 ),

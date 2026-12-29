@@ -3,6 +3,8 @@
 //! a database or look for CLI agents.
 //!   --settings-shot DIR [PICTURE]   save pictures of the Appearance page and
 //!       quit, one look with PICTURE behind the chats
+//!   --settings-pages DIR [LOOK]   save every page in three looks, or one, with its folded
+//!       parts open, then one question. Point the home folders at an empty one first
 //!   --settings-live   open the page in a window to try it. An executable with
 //!       外观设置 in its name does this by itself.
 use crate::settings::{self, Preferences, Section, SettingsContext, SettingsEvent, SettingsView};
@@ -218,6 +220,52 @@ const LOOKS: [(&str, Change, bool, [u32; 2]); 8] = [
     ),
 ];
 
+const PAGES: [Section; 14] = [
+    Section::General,
+    Section::Statistics,
+    Section::Limits,
+    Section::Connections,
+    Section::Appearance,
+    Section::Keybindings,
+    Section::Chat,
+    Section::Providers,
+    Section::Mcp,
+    Section::Skills,
+    Section::Monos,
+    Section::Inbox,
+    Section::Archive,
+    Section::Worktrees,
+];
+/// Made-up content, so that lists have rows to show.
+fn sample(context: &mut SettingsContext) {
+    let project = ("C:/work/garden".to_owned(), "garden".to_owned());
+    context.cwd = project.0.clone();
+    context.project_label = project.1.clone();
+    context.projects = vec![project];
+    context.archived_projects = vec![("C:/work/pond".into(), "pond".into())];
+    context.archived = (1..4)
+        .map(|id| settings::ArchivedSession {
+            id,
+            title: format!("Water the garden {id}"),
+            provider: "codex".into(),
+            updated_at: 1_760_000_000,
+        })
+        .collect();
+    context.mobile = Some(natsu_core::mobile::Status {
+        enabled: true,
+        listening: true,
+        name: "Desk".into(),
+        fingerprint: None,
+        addresses: Vec::new(),
+        devices: Vec::new(),
+        open_router: false,
+        remote_address: String::new(),
+        push_details: true,
+        router_status: String::new(),
+        error: None,
+    });
+}
+
 pub(crate) fn run(args: &[String]) -> bool {
     // A copy named after the page opens the page. Started by a double click it
     // must not turn out to be the whole app with the real database.
@@ -226,6 +274,8 @@ pub(crate) fn run(args: &[String]) -> bool {
         name.contains("外观设置")
     });
     let shot = args.first().is_some_and(|a| a == "--settings-shot");
+    let pages = args.first().is_some_and(|a| a == "--settings-pages");
+    let shot = shot || pages;
     let live = !shot && (named || args.first().is_some_and(|a| a == "--settings-live"));
     if !live && !shot {
         return false;
@@ -241,6 +291,7 @@ pub(crate) fn run(args: &[String]) -> bool {
             crate::popover::bind(cx);
             crate::fonts::init(cx);
             crate::shell::bind_keys(cx);
+            cx.set_prompt_builder(crate::modal::prompt_builder);
             cx.on_window_closed(|cx, _| cx.quit()).detach();
             if live {
                 let bounds = gpui::Bounds::centered(None, size(px(1180.), px(800.)), cx);
@@ -293,7 +344,29 @@ pub(crate) fn run(args: &[String]) -> bool {
                         break;
                     }
                 }
-                for (name, change, boxy, desktop) in LOOKS {
+                let only = std::env::args().nth(3);
+                let shots: Vec<_> = LOOKS
+                    .into_iter()
+                    .filter(|look| match (pages, &only) {
+                        (true, Some(only)) => only == look.0,
+                        (true, None) => ["glass", "light", "english"].contains(&look.0),
+                        _ => true,
+                    })
+                    .flat_map(|look| {
+                        let sections: &[Section] = if pages {
+                            &PAGES
+                        } else {
+                            &[Section::Appearance]
+                        };
+                        sections.iter().map(move |section| (look, *section))
+                    })
+                    .collect();
+                for ((name, change, boxy, desktop), section) in shots {
+                    let name = if pages {
+                        format!("{name}-{section:?}")
+                    } else {
+                        name.to_owned()
+                    };
                     window
                         .update(cx, |p, _, cx| {
                             p.prefs = Preferences::default();
@@ -301,13 +374,28 @@ pub(crate) fn run(args: &[String]) -> bool {
                             p.context.classic = false;
                             p.context.new_layout_boxy = boxy;
                             p.desktop = Some(desktop);
-                            p.push(cx)
+                            if pages {
+                                sample(&mut p.context)
+                            }
+                            p.push(cx);
+                            p.view.update(cx, |v, cx| {
+                                v.select_section(section, cx);
+                                if pages {
+                                    v.unfold_connections();
+                                    v.unfold_mobile()
+                                }
+                            })
                         })
                         .unwrap();
                     if name == "picture" {
                         // It is read and scaled in the background.
                         handle.update(cx, |_, w, cx| w.draw(cx).clear(cx)).unwrap();
                         wait(cx, 800).await;
+                    }
+                    if pages {
+                        // Pages look for things in the background.
+                        handle.update(cx, |_, w, cx| w.draw(cx).clear(cx)).unwrap();
+                        wait(cx, 250).await;
                     }
                     for step in 0..12 {
                         // Twice: some parts are placed by what the first frame measured.
@@ -335,6 +423,36 @@ pub(crate) fn run(args: &[String]) -> bool {
                             break;
                         }
                     }
+                }
+                if pages {
+                    let _answer = handle
+                        .update(cx, |_, w, cx| {
+                            w.prompt(
+                                gpui::PromptLevel::Critical,
+                                "Delete this session?",
+                                Some("Its messages are removed from this desktop."),
+                                &crate::modal::confirm_buttons("Delete"),
+                                cx,
+                            )
+                        })
+                        .unwrap();
+                    for _ in 0..3 {
+                        handle
+                            .update(cx, |_, w, cx| {
+                                w.refresh();
+                                w.draw(cx).clear(cx)
+                            })
+                            .unwrap();
+                        wait(cx, 100).await;
+                    }
+                    handle
+                        .update(cx, |_, w, _| {
+                            let image = w.render_to_image().unwrap();
+                            image.save(dir.join("question.png")).unwrap()
+                        })
+                        .unwrap();
+                    cx.update(|cx| cx.quit());
+                    return;
                 }
                 cx.update(|cx| cx.quit());
             })

@@ -1,4 +1,4 @@
-# Natsu UI 0.5.1 组件索引
+# Natsu UI 0.5.2 组件索引
 
 [交互陈列源码](../examples/gallery/) · [运行和测试](../proof/README.md) · [原生设计与历史样稿](design.zh-CN.md) · [研究资料](references/README.md) · [第五轮架构草案](study-5.md)
 
@@ -15,8 +15,8 @@
 
 | 需要 | 组件与最短调用 | 行为和边界 |
 | --- | --- | --- |
-| 执行一次操作 | [Button](../src/action.rs) · `Button::new("run", label).primary()` | 默认次按钮，另有 ghost、danger、icon、loading、disabled。加载时保留宽度并阻止重复执行。 |
-| 只显示图形的操作 | `IconButton::new("pin", label, IconName::Pin)` | 名称必填，自动悬停提示。支持 selected、compact 和 shortcut。快捷键提示只显示文本，绑定由宿主负责。 |
+| 执行一次操作 | [Button](../src/action.rs) · `Button::new("run", label).primary()` | 默认次按钮，另有 ghost、danger、icon、loading、disabled。加载时保留宽度并阻止重复执行。列表行里的移除、删除用 quiet_danger，只有文字是红色。text 换成较短的可见文字，完整名称留给读屏。wide 撑满容器，track_focus 接宿主的焦点句柄。icon 也接受 `Icon::custom` 的宿主图标。 |
+| 只显示图形的操作 | `IconButton::new("pin", label, IconName::Pin)` | 名称必填，自动悬停提示。图标同样接受 `Icon::custom`。支持 selected、compact 和 shortcut。快捷键提示只显示文本，绑定由宿主负责。 |
 | 常用操作加几种变体 | [SplitButton](../src/menu.rs) · `SplitButton::new(id, label, more, items)` | 左侧执行，右侧展开列表。more 是右侧按钮的名称。 |
 | 异步操作 | [ActionButton](../src/press.rs) · `ActionButton::new(id, label, phase).says(等待, 成功, 失败)` | phase 为 Idle、Pending、Done、Failed，由宿主推进。等待和完成时不再触发。 |
 | 需要刻意确认 | `SlideToConfirm::new(id, label, phase).on_confirm(f)` | 拖过九成才算确认，中途松手退回。键盘用右方向键逐步推进，End 直接确认。 |
@@ -54,7 +54,7 @@
 
 | 需要 | 组件与最短调用 | 行为和边界 |
 | --- | --- | --- |
-| 日历 | [Calendar](../src/date.rs) · `Calendar::new(id, label, value, today, words)` | 方向键按天和周移动，PageUp / PageDown 翻月，Home / End 到周首尾。through 标出区间，between 限制范围，starts_on_sunday 改周首。 |
+| 日历 | [Calendar](../src/date.rs) · `Calendar::new(id, label, value, today, words)` | 方向键按天和周移动，PageUp / PageDown 翻月，Home / End 到周首尾。through 标出区间，between 限制范围，starts_on_sunday 改周首。track_focus 接宿主的焦点句柄。 |
 | 表单里的日期 | `DatePicker::new(id, label, value, today, words)` | 日历挂在按钮下方，选定或 Esc 后焦点归还。 |
 | 滚轮选值 | `Reel::new(id, label, items, index)` | 可拖、可甩、可滚动，松手停在最近一项。时间用两只并排。 |
 
