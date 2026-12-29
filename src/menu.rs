@@ -2,8 +2,8 @@
 use crate::{action::Action, choice::Change, overlay::*, *};
 use gpui::{
     Anchor, AnyElement, App, Bounds, ClickEvent, Div, ElementId, Entity, FocusHandle, FontWeight,
-    MouseButton, Pixels, Point, Role, SharedString, Stateful, Window, anchored, deferred, div,
-    prelude::*, px,
+    MouseButton, Pixels, Point, Role, SharedString, Stateful, Window, anchored, div, prelude::*,
+    px,
 };
 use std::{cell::Cell, collections::BTreeMap, rc::Rc};
 
@@ -117,7 +117,8 @@ pub(crate) fn option(
 }
 /// Glass for a list, dropped into place.
 pub(crate) fn sheet_of(corner: Anchor, at: Point<Pixels>, list: impl IntoElement) -> AnyElement {
-    deferred(
+    float(
+        3,
         anchored()
             .anchor(corner)
             .position(at)
@@ -133,7 +134,6 @@ pub(crate) fn sheet_of(corner: Anchor, at: Point<Pixels>, list: impl IntoElement
                 ),
             )),
     )
-    .with_priority(3)
     .into_any_element()
 }
 

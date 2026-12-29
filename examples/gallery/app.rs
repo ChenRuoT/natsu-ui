@@ -102,6 +102,7 @@ pub struct Gallery {
     pub ground: usize,
     /// How opaque groups are while the whole window is glass.
     pub veil: f32,
+    pub cover: f32,
     pub hue: f32,
     side: ScrollHandle,
     seek: bool,
@@ -158,6 +159,7 @@ impl Gallery {
             follow: false,
             ground: 0,
             veil: Veil::default().alpha(),
+            cover: 0.45,
             hue: 0.56,
             side: ScrollHandle::new(),
             seek: false,

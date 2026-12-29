@@ -376,6 +376,8 @@ impl RenderOnce for Drawer {
             return_to(previous.clone(), w, cx);
             close(w, cx)
         });
+        let layer = Layer::new();
+        let own = layer.clone();
         let (outside, escape) = (done.clone(), done.clone());
         let view = w.viewport_size();
         let width = self.width.min(view.width - px(32.));
@@ -390,9 +392,12 @@ impl RenderOnce for Drawer {
             .flex_col()
             .text_size(BODY)
             .text_color(t.text)
-            .on_mouse_down_out(move |_, w, cx| {
-                outside(w, cx);
-                cx.stop_propagation()
+            .on_mouse_down_out(move |e, w, cx| {
+                // A list opened from here is not outside.
+                if !own.holds(e.position) {
+                    outside(w, cx);
+                    cx.stop_propagation()
+                }
             })
             .on_key_down(move |e, w, cx| {
                 if e.keystroke.key == "escape" {
@@ -442,13 +447,16 @@ impl RenderOnce for Drawer {
         if away > 0.001 {
             w.request_animation_frame();
         }
-        gpui::deferred(
+        float(
+            4,
             gpui::anchored().position(gpui::Point::default()).child(
                 div()
                     .relative()
                     .w(view.width)
                     .h(view.height)
                     .overflow_hidden()
+                    .relative()
+                    .child(crate::layer::claimed())
                     .occlude()
                     .bg(gpui::black()
                         .opacity((1. - away) * if t.mode == Mode::Dark { 0.34 } else { 0.12 }))
@@ -469,6 +477,6 @@ impl RenderOnce for Drawer {
                     ),
             ),
         )
-        .with_priority(4)
+        .layer(&layer)
     }
 }

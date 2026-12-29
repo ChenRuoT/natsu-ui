@@ -1,7 +1,6 @@
 use crate::{overlay::*, *};
 use gpui::{
-    Anchor, App, ElementId, FontWeight, Role, SharedString, Window, anchored, deferred, div,
-    prelude::*, px,
+    Anchor, App, ElementId, FontWeight, Role, SharedString, Window, anchored, div, prelude::*, px,
 };
 use std::rc::Rc;
 
@@ -230,6 +229,8 @@ impl RenderOnce for CommandPalette {
                 row.into_any_element()
             });
         }
+        let layer = Layer::new();
+        let own = layer.clone();
         let count = found.len();
         let (typed, keys, escape, outside) = (state.clone(), state.clone(), close.clone(), close);
         let body = div()
@@ -244,9 +245,12 @@ impl RenderOnce for CommandPalette {
             .occlude()
             .text_size(BODY)
             .text_color(t.text)
-            .on_mouse_down_out(move |_, w, cx| {
-                outside(w, cx);
-                cx.stop_propagation()
+            .on_mouse_down_out(move |e, w, cx| {
+                // A list opened from here is not outside.
+                if !own.holds(e.position) {
+                    outside(w, cx);
+                    cx.stop_propagation()
+                }
             })
             .on_key_down(move |e, w, cx| {
                 let next = match e.keystroke.key.as_str() {
@@ -306,7 +310,8 @@ impl RenderOnce for CommandPalette {
                 rows.into_any_element()
             });
         let view = w.viewport_size();
-        deferred(
+        float(
+            4,
             anchored()
                 .anchor(Anchor::TopLeft)
                 .position(gpui::Point::default())
@@ -318,6 +323,8 @@ impl RenderOnce for CommandPalette {
                         .flex_col()
                         .items_center()
                         .pt((view.height * 0.14).max(px(40.)))
+                        .relative()
+                        .child(crate::layer::claimed())
                         .occlude()
                         .bg(gpui::black().opacity(if t.mode == Mode::Dark { 0.34 } else { 0.12 }))
                         .child(arrive(
@@ -332,7 +339,7 @@ impl RenderOnce for CommandPalette {
                         )),
                 ),
         )
-        .with_priority(4)
+        .layer(&layer)
     }
 }
 

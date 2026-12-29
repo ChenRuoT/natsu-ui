@@ -1116,3 +1116,40 @@ fn a_button_shows_less_than_it_is_called(cx: &mut TestAppContext) {
     });
     view.read_with(cx, |v, _| assert_eq!(v.s.runs, 3));
 }
+
+#[gpui::test]
+fn a_list_opened_inside_an_overlay_is_in_front_of_it(cx: &mut TestAppContext) {
+    // A host's own dialog, which keeps every press to itself, with a popover
+    // in it. The list opens from there and reaches past both.
+    let (view, cx) = stage(cx, (0, false), |s, cx| {
+        let shut = cx.listener(|v, _: &(), _, cx| {
+            v.s.1 = true;
+            cx.notify()
+        });
+        div().child(float(
+            30,
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size(px(400.))
+                .occlude()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(
+                    Popover::new("more", point(px(40.), px(40.)), "More", move |w, cx| {
+                        shut(&(), w, cx)
+                    })
+                    .child(
+                        Select::new("size", "Size", ["Small", "Large"], s.0)
+                            .on_change(set(cx, |s: &mut (usize, bool), i| s.0 = *i)),
+                    ),
+                ),
+        ))
+    });
+    click(cx, "Size");
+    click(cx, "Large");
+    // The popover did not take the press for one outside.
+    assert_eq!(view.read_with(cx, |v, _| v.s), (1, false));
+    cx.simulate_click(point(px(390.), px(390.)), Modifiers::default());
+    assert!(view.read_with(cx, |v, _| v.s.1));
+}

@@ -866,6 +866,36 @@ impl Gallery {
             ))
             .child(Divider)
             .child(self.veil_row(cx))
+            .child(self.cover_row(cx))
+    }
+    /// Overlays have theirs too.
+    fn cover_row(&self, cx: &mut Context<Self>) -> Row {
+        let name = self.s("浮层不透明度", "Overlay opacity");
+        let solid = Material::Liquid.effective(cx) == Material::Solid;
+        Row::new(name)
+            .detail(self.s(
+                "菜单、弹窗和抽屉盖住后方内容的程度。拖动前各用自己的默认值。",
+                "How much menus, dialogs and drawers hide what is behind them. Until it is moved each uses its own default.",
+            ))
+            .child(
+                div().w(px(180.)).child(
+                    Slider::new("cover", name, self.cover)
+                        .when(solid, |el| {
+                            el.disabled(self.s("实色材质下不可调", "Solid surfaces stay solid"))
+                        })
+                        .on_change(cx.listener(|s, v: &f32, _, cx| {
+                            s.cover = *v;
+                            Cover::new(*v).install(cx);
+                            cx.notify()
+                        })),
+                ),
+            )
+            .child(
+                div()
+                    .w(px(36.))
+                    .text_right()
+                    .child(format!("{:.0}%", self.cover * 100.)),
+            )
     }
     /// What groups add to a window of glass is a choice of its own.
     fn veil_row(&self, cx: &mut Context<Self>) -> Row {

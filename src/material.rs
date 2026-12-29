@@ -1,4 +1,4 @@
-use crate::{ActiveTheme, Mode, PANEL, Theme};
+use crate::{ActiveTheme, Mode, PANEL, Theme, layer::claim};
 use gpui::{App, Bounds, BoxShadow, Div, Hsla, Pixels, Window, canvas, div, fill, prelude::*, px};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -112,6 +112,25 @@ impl Veil {
         .into()
     }
 }
+/// How much an overlay hides of the content behind it, the same for every list,
+/// popover, dialog and drawer. Worth a setting of its own: a clear one shows
+/// more of the window, a dense one reads calmer. Without it each overlay keeps
+/// the strength that goes with its frost. Solid surfaces stay solid.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Cover(f32);
+impl gpui::Global for Cover {}
+impl Cover {
+    pub fn new(alpha: f32) -> Self {
+        Self(unit(alpha))
+    }
+    pub fn alpha(self) -> f32 {
+        self.0
+    }
+    pub fn install(self, cx: &mut App) {
+        cx.set_global(self);
+        cx.refresh_windows();
+    }
+}
 /// The ground of grouped content. On a sheet it is a flat veil. A second blur
 /// would stack grey on grey.
 pub(crate) fn ground(t: Theme, cx: &App) -> Hsla {
@@ -210,6 +229,7 @@ pub struct Panel {
     frost: f32,
     expanded: bool,
     lifted: bool,
+    overlay: bool,
     flush: bool,
     sheet: bool,
     radius: Pixels,
@@ -222,6 +242,7 @@ impl Panel {
             frost: 0.55,
             expanded: false,
             lifted: false,
+            overlay: false,
             flush: false,
             sheet: false,
             radius: PANEL,
@@ -242,6 +263,12 @@ impl Panel {
     /// surfaces the user can move.
     pub fn lifted(mut self) -> Self {
         self.lifted = true;
+        self.overlay()
+    }
+    /// Cover what is behind as much as [`Cover`] says, without the shadow. For
+    /// an overlay that brings its own.
+    pub fn overlay(mut self) -> Self {
+        self.overlay = true;
         self
     }
     /// Another corner radius, e.g. half the height for a capsule.
@@ -269,15 +296,17 @@ impl RenderOnce for Panel {
         let t = cx.theme();
         let dark = t.mode == Mode::Dark;
         let material = self.material.effective(cx);
-        let liquid = material == Material::Liquid;
+        let (liquid, overlay) = (material == Material::Liquid, self.overlay);
+        let cover = cx.try_global::<Cover>().filter(|_| self.overlay);
+        let usual = (if dark { 0.30 } else { 0.26 } + 0.54 * self.frost).max(if self.sheet {
+            SHEET
+        } else {
+            0.
+        });
         let glass = Glass {
             // Groups are panel coloured, so the sheet under them is not.
             tint: if self.sheet { t.canvas } else { t.panel },
-            cover: (if dark { 0.30 } else { 0.26 } + 0.54 * self.frost).max(if self.sheet {
-                SHEET
-            } else {
-                0.
-            }),
+            cover: cover.map_or(usual, |c| c.0),
             frost: self.frost.max(if self.sheet { 0.5 } else { 0. }),
             radius: self.radius,
             bezel: if self.flush { 0. } else { 13. },
@@ -301,7 +330,11 @@ impl RenderOnce for Panel {
             )
             .child(
                 canvas(
-                    |_, _, _| {},
+                    move |bounds, _, _| {
+                        if overlay {
+                            claim(bounds)
+                        }
+                    },
                     move |bounds, _, w, _| glass.paint(material, bounds, w),
                 )
                 .absolute()

@@ -1,7 +1,7 @@
 use crate::{choice::Change, *};
 use gpui::{
     Anchor, Animation, AnimationExt, App, Bounds, Div, ElementId, FocusHandle, FontWeight, Pixels,
-    Point, Role, SharedString, Window, anchored, canvas, deferred, div, point, prelude::*, px,
+    Point, Role, SharedString, Window, anchored, canvas, div, point, prelude::*, px,
 };
 use std::{cell::Cell, rc::Rc, time::Duration};
 
@@ -166,6 +166,8 @@ impl RenderOnce for Popover {
             return_to(previous.clone(), w, cx);
             (self.close)(w, cx);
         };
+        let layer = Layer::new();
+        let own = layer.clone();
         let outside = close.clone();
         let finish = close.clone();
         let t = cx.theme();
@@ -180,9 +182,12 @@ impl RenderOnce for Popover {
             .p(px(16.))
             .gap(px(14.))
             .occlude()
-            .on_mouse_down_out(move |_, w, cx| {
-                outside(w, cx);
-                cx.stop_propagation()
+            .on_mouse_down_out(move |e, w, cx| {
+                // A list opened from here is not outside.
+                if !own.holds(e.position) {
+                    outside(w, cx);
+                    cx.stop_propagation()
+                }
             })
             .on_key_down(move |k, w, cx| {
                 if k.keystroke.key == "escape" {
@@ -205,7 +210,8 @@ impl RenderOnce for Popover {
                         .on_click(move |_, w, cx| finish(w, cx)),
                 )
             });
-        deferred(
+        float(
+            2,
             anchored()
                 .position(self.at)
                 .snap_to_window_with_margin(px(10.))
@@ -220,7 +226,7 @@ impl RenderOnce for Popover {
                     ),
                 )),
         )
-        .with_priority(2)
+        .layer(&layer)
     }
 }
 
@@ -323,7 +329,8 @@ impl RenderOnce for Dialog {
                     ),
             );
         let view = w.viewport_size();
-        deferred(
+        float(
+            5,
             anchored()
                 .anchor(Anchor::TopLeft)
                 .position(Point::default())
@@ -334,6 +341,8 @@ impl RenderOnce for Dialog {
                         .flex()
                         .items_center()
                         .justify_center()
+                        .relative()
+                        .child(crate::layer::claimed())
                         .occlude()
                         .bg(gpui::black().opacity(if t.mode == Mode::Dark { 0.46 } else { 0.20 }))
                         .child(arrive(
@@ -348,6 +357,5 @@ impl RenderOnce for Dialog {
                         )),
                 ),
         )
-        .with_priority(5)
     }
 }

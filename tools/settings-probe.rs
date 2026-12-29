@@ -5,6 +5,7 @@
 //!       quit, one look with PICTURE behind the chats
 //!   --settings-pages DIR [LOOK]   save every page in three looks, or one, with its folded
 //!       parts open, then one question. Point the home folders at an empty one first
+//!   --settings-overlays DIR   save a menu and a dialog at several opacities
 //!   --settings-live   open the page in a window to try it. An executable with
 //!       外观设置 in its name does this by itself.
 use crate::settings::{self, Preferences, Section, SettingsContext, SettingsEvent, SettingsView};
@@ -20,6 +21,8 @@ struct Probe {
     view: Entity<SettingsView>,
     /// Stands in for what the compositor blurs behind a glass window.
     desktop: Option<[u32; 2]>,
+    /// A menu and a dialog with a list open, over the page.
+    overlays: bool,
     _events: Subscription,
 }
 impl Probe {
@@ -61,6 +64,7 @@ impl Probe {
             context,
             view,
             desktop,
+            overlays: false,
             _events: events,
         }
     }
@@ -144,6 +148,38 @@ impl Render for Probe {
                             .child(pane.child(self.view.clone())),
                     ),
             )
+            .when(self.overlays, |d| {
+                let rows = ["GPT-6.3-Astra", "Opus 5.6", "Sonnet 5.6", "Haiku 5.5"];
+                let at = |x: f32, y: f32| gpui::point(px(x), px(y));
+                let card = crate::modal::card().child(
+                    crate::modal::card_body()
+                        .child(crate::modal::title("新建工作树"))
+                        .child(crate::modal::body("从当前分支创建，设置好以后就能开始。"))
+                        .child(
+                            crate::popover::popover(
+                                "nested",
+                                crate::popover::Anchor::Point(at(760., 420.)),
+                            )
+                            .width(200.)
+                            .padding(6.)
+                            .without_animation()
+                            .children(rows.map(|r| div().p(px(6.)).text_size(px(13.)).child(r))),
+                        )
+                        .child(
+                            crate::modal::actions()
+                                .child(crate::modal::ghost_button("no", "取消"))
+                                .child(crate::modal::primary_button("yes", "创建")),
+                        ),
+                );
+                d.child(
+                    crate::popover::popover("menu", crate::popover::Anchor::Point(at(300., 130.)))
+                        .width(240.)
+                        .padding(6.)
+                        .without_animation()
+                        .children(rows.map(|r| div().p(px(6.)).text_size(px(13.)).child(r))),
+                )
+                .child(div().absolute().left(px(600.)).top(px(330.)).child(card))
+            })
     }
 }
 
@@ -236,6 +272,8 @@ const PAGES: [Section; 14] = [
     Section::Archive,
     Section::Worktrees,
 ];
+/// `--settings-overlays DIR`: a menu and a dialog at several opacities.
+const COVERS: [u32; 4] = [15, 30, 45, 60];
 /// Made-up content, so that lists have rows to show.
 fn sample(context: &mut SettingsContext) {
     let project = ("C:/work/garden".to_owned(), "garden".to_owned());
@@ -275,7 +313,8 @@ pub(crate) fn run(args: &[String]) -> bool {
     });
     let shot = args.first().is_some_and(|a| a == "--settings-shot");
     let pages = args.first().is_some_and(|a| a == "--settings-pages");
-    let shot = shot || pages;
+    let overlays = args.first().is_some_and(|a| a == "--settings-overlays");
+    let shot = shot || pages || overlays;
     let live = !shot && (named || args.first().is_some_and(|a| a == "--settings-live"));
     if !live && !shot {
         return false;
@@ -343,6 +382,40 @@ pub(crate) fn run(args: &[String]) -> bool {
                     {
                         break;
                     }
+                }
+                if overlays {
+                    for (look, change, _, desktop) in LOOKS {
+                        if !["glass", "english", "light"].contains(&look) {
+                            continue;
+                        }
+                        for cover in COVERS {
+                            for _ in 0..3 {
+                                window
+                                    .update(cx, |p, w, cx| {
+                                        p.prefs = Preferences::default();
+                                        change(&mut p.prefs);
+                                        p.prefs.overlay_opacity = cover;
+                                        (p.desktop, p.overlays) = (Some(desktop), true);
+                                        p.push(cx);
+                                        p.view.update(cx, |v, cx| {
+                                            v.select_section(Section::General, cx)
+                                        });
+                                        w.refresh();
+                                    })
+                                    .unwrap();
+                                handle.update(cx, |_, w, cx| w.draw(cx).clear(cx)).unwrap();
+                                wait(cx, 30).await;
+                            }
+                            handle
+                                .update(cx, |_, w, _| {
+                                    let image = w.render_to_image().unwrap();
+                                    image.save(dir.join(format!("{look}-{cover}.png"))).unwrap()
+                                })
+                                .unwrap();
+                        }
+                    }
+                    cx.update(|cx| cx.quit());
+                    return;
                 }
                 let only = std::env::args().nth(3);
                 let shots: Vec<_> = LOOKS

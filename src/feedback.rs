@@ -4,7 +4,7 @@ use crate::{action::Action, choice::Travel, display::unit, overlay::*, *};
 use gpui::{
     AnyElement, AnyWindowHandle, App, Bounds, ElementId, FontWeight, Global, MouseButton,
     MouseMoveEvent, MouseUpEvent, Pixels, Role, SharedString, Task, Window, WindowId, anchored,
-    canvas, deferred, div, point, prelude::*, px,
+    canvas, div, point, prelude::*, px,
 };
 use std::{cell::Cell, f32::consts::TAU, rc::Rc, time::Duration};
 
@@ -238,7 +238,8 @@ impl RenderOnce for Toaster {
             }
         }
         let view = w.viewport_size();
-        deferred(
+        float(
+            6,
             anchored().position(gpui::Point::default()).child(
                 div()
                     .id("toaster")
@@ -251,7 +252,6 @@ impl RenderOnce for Toaster {
                     .children(stack.into_iter().rev()),
             ),
         )
-        .with_priority(6)
         .into_any_element()
     }
 }
