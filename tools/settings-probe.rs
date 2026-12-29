@@ -151,9 +151,18 @@ fn dark(p: &mut Preferences) {
 type Change = fn(&mut Preferences);
 /// Name, preferences on top of the defaults, whether the boxy layout, and the
 /// desktop behind the glass.
-const LOOKS: [(&str, Change, bool, [u32; 2]); 7] = [
+const LOOKS: [(&str, Change, bool, [u32; 2]); 8] = [
     ("glass", dark, false, [0x5f86b8, 0xc7a0bd]),
     ("bright", dark, false, [0xffffff, 0xe9eef5]),
+    (
+        "clear",
+        |p| {
+            dark(p);
+            p.card_opacity = 30
+        },
+        false,
+        [0x5f86b8, 0xc7a0bd],
+    ),
     (
         "solid",
         |p| {

@@ -100,6 +100,8 @@ pub struct Gallery {
     pub follow: bool,
     /// Which surfaces the page stands on, of [`crate::pages::ground`].
     pub ground: usize,
+    /// How opaque groups are while the whole window is glass.
+    pub veil: f32,
     pub hue: f32,
     side: ScrollHandle,
     seek: bool,
@@ -155,6 +157,7 @@ impl Gallery {
             faces: Face::installed(cx),
             follow: false,
             ground: 0,
+            veil: Veil::default().alpha(),
             hue: 0.56,
             side: ScrollHandle::new(),
             seek: false,

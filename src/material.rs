@@ -59,16 +59,65 @@ impl Reach {
         cx.try_global::<Self>().copied().unwrap_or_default()
     }
 }
-/// How much of the backdrop a sheet covers at least, and what a group on it
-/// adds. Together they keep small text legible over any flower.
+/// What groups add to a window of glass. The window covers part of the backdrop
+/// by itself, so the two add up. A host that lets people set both should use
+/// [`Veil::total`], or the opacity of the window counts twice in every group.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Veil(f32);
+/// How much of the backdrop a sheet covers at least. With the usual veil on it,
+/// small text is legible over any flower.
 const SHEET: f32 = 0.66;
-const VEIL: f32 = 0.58;
+impl Default for Veil {
+    fn default() -> Self {
+        Self(0.58)
+    }
+}
+impl gpui::Global for Veil {}
+impl Veil {
+    /// A layer that covers this much of what is behind the group.
+    pub fn new(alpha: f32) -> Self {
+        Self(unit(alpha))
+    }
+    /// Whatever is missing for a group to cover `total` of the backdrop, in a
+    /// window that covers `window` of it. A group cannot be clearer than its
+    /// window. It adds nothing then.
+    pub fn total(total: f32, window: f32) -> Self {
+        let (total, open) = (unit(total), 1. - unit(window));
+        Self(if open < 0.001 {
+            1.
+        } else {
+            unit(1. - (1. - total) / open)
+        })
+    }
+    pub fn alpha(self) -> f32 {
+        self.0
+    }
+    pub fn install(self, cx: &mut App) {
+        cx.set_global(self);
+        cx.refresh_windows();
+    }
+    /// Below the usual strength a trace of ink takes over, so that a group
+    /// still has a shape when it adds nothing.
+    fn over(self, t: Theme) -> Hsla {
+        let ink = 0.05 * (1. - self.0 / Self::default().0).max(0.);
+        let under = self.0 * (1. - ink);
+        let mix = |a: f32, b: f32| (a * ink + b * under) / (ink + under).max(0.001);
+        let (top, base) = (t.text.to_rgb(), t.panel.to_rgb());
+        gpui::Rgba {
+            r: mix(top.r, base.r),
+            g: mix(top.g, base.g),
+            b: mix(top.b, base.b),
+            a: ink + under,
+        }
+        .into()
+    }
+}
 /// The ground of grouped content. On a sheet it is a flat veil. A second blur
 /// would stack grey on grey.
 pub(crate) fn ground(t: Theme, cx: &App) -> Hsla {
     match Reach::effective(cx) {
         Reach::Sidebar => t.panel,
-        Reach::Window => t.panel.opacity(VEIL),
+        Reach::Window => cx.try_global::<Veil>().copied().unwrap_or_default().over(t),
     }
 }
 
@@ -286,6 +335,33 @@ pub fn panel(material: Material) -> Panel {
 mod tests {
     use super::*;
     use crate::{Accent, Bloom, contrast};
+    /// Of the backdrop, `window` and then a group on it leave this much.
+    fn left(window: f32, group: Hsla) -> f32 {
+        (1. - window) * (1. - group.a)
+    }
+    #[test]
+    fn the_opacity_of_the_window_counts_once_in_a_group() {
+        let t = Theme::new(Mode::Dark, Accent::Glacier);
+        for window in [0., 0.15, 0.3, 0.6, 0.85] {
+            for total in [0.6, 0.75, 0.9, 1.] {
+                let covered = 1. - left(window, Veil::total(total, window).over(t));
+                // Less the trace of ink that keeps the shape.
+                let most = total.max(window) + 0.05;
+                assert!(covered >= total.max(window) - 0.001 && covered <= most);
+            }
+            // No clearer than the window, and the shape is still there.
+            let least = Veil::total(0., window);
+            assert_eq!(least.alpha(), 0.);
+            assert!((0.02..0.08).contains(&least.over(t).a));
+        }
+        assert_eq!(Veil::total(0.4, 1.).alpha(), 1.);
+        // The usual strength is the plain panel colour.
+        let usual = Veil::default().over(t).to_rgb();
+        let plain = t.panel.opacity(0.58).to_rgb();
+        for (a, b) in [(usual.r, plain.r), (usual.g, plain.g), (usual.a, plain.a)] {
+            assert!((a - b).abs() < 0.002);
+        }
+    }
     #[test]
     fn small_text_stays_legible_on_a_sheet_over_the_garden() {
         // Every preset, and whatever a host may come up with.
@@ -296,7 +372,7 @@ mod tests {
                 let t = Theme::new(mode, Accent::Glacier);
                 for flower in crate::garden::reachable(bloom, mode == Mode::Dark) {
                     let sheet = flower.blend(t.canvas.opacity(SHEET));
-                    let group = sheet.blend(t.panel.opacity(VEIL));
+                    let group = sheet.blend(Veil::default().over(t));
                     assert!(contrast(sheet, t.text) >= 4.5, "{bloom:?} {mode:?}");
                     assert!(contrast(group, t.secondary) >= 4.5, "{bloom:?} {mode:?}");
                 }

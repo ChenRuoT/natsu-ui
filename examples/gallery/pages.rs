@@ -850,6 +850,39 @@ impl Gallery {
                 ),
                 t,
             ))
+            .child(Divider)
+            .child(self.veil_row(cx))
+    }
+    /// What groups add to a window of glass is a choice of its own.
+    fn veil_row(&self, cx: &mut Context<Self>) -> Row {
+        let name = self.s("分组不透明度", "Group opacity");
+        let whole = Reach::effective(cx) == Reach::Window;
+        Row::new(name)
+            .detail(self.s(
+                "整窗玻璃下分组自己的一层底色，与窗口的分开调。",
+                "The layer groups add to a window of glass, apart from the window's own.",
+            ))
+            .child(
+                div().w(px(180.)).child(
+                    Slider::new("veil", name, self.veil)
+                        .when(!whole, |el| {
+                            el.disabled(
+                                self.s("先打开左下角的整窗玻璃", "Turn on Glass everywhere first"),
+                            )
+                        })
+                        .on_change(cx.listener(|s, v: &f32, _, cx| {
+                            s.veil = *v;
+                            Veil::new(*v).install(cx);
+                            cx.notify()
+                        })),
+                ),
+            )
+            .child(
+                div()
+                    .w(px(36.))
+                    .text_right()
+                    .child(format!("{:.0}%", self.veil * 100.)),
+            )
     }
     fn face_card(&self, cx: &mut Context<Self>) -> Group {
         let t = cx.theme();
