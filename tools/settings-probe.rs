@@ -176,7 +176,13 @@ impl Render for Probe {
                         .width(240.)
                         .padding(6.)
                         .without_animation()
-                        .children(rows.map(|r| div().p(px(6.)).text_size(px(13.)).child(r))),
+                        .children(rows.map(|r| {
+                            div()
+                                .text_color(content(1.))
+                                .p(px(6.))
+                                .text_size(px(13.))
+                                .child(r)
+                        })),
                 )
                 .child(div().absolute().left(px(600.)).top(px(330.)).child(card))
             })

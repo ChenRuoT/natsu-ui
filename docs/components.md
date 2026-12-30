@@ -1,4 +1,4 @@
-# Natsu UI 0.5.3 组件索引
+# Natsu UI 0.5.4 组件索引
 
 [交互陈列源码](../examples/gallery/) · [运行和测试](../proof/README.md) · [原生设计与历史样稿](design.zh-CN.md) · [研究资料](references/README.md) · [第五轮架构草案](study-5.md)
 
@@ -228,6 +228,7 @@ cx.theme().with_ground(Ground {
 - `Reach::Window.install(cx)` 把玻璃扩展到整个窗口，适合做成用户偏好。宿主负责换布局：窗口里只铺一片 `Panel::sheet()`，导航和正文都放在它上面。Group 会改用半透明的底，不再单独模糊，浓度由 `Veil` 决定。实色材质下 `Reach::effective` 总是返回 Sidebar。写法见 [app.rs](../examples/gallery/app.rs)。
 - 窗口本身已经盖住一部分桌面，分组再盖一层，两层会叠加。应用让用户调窗口不透明度时，分组请单独给一项设置，用 `Veil::total(分组的最终不透明度, 窗口的不透明度).install(cx)` 安装，库会扣掉窗口已有的那一层。`Veil::new(浓度)` 直接指定分组这一层，默认 58%。分组不会比窗口更透，要求更透时只留一点点墨色勾出形状。调低时小字会变淡，请同时加深 `theme.secondary`。
 - 浮层盖住后方内容的程度用 `Cover::new(浓度).install(cx)` 统一设置，适合做成单独的用户偏好。不安装时，各浮层沿用随磨砂程度变化的默认浓度。宿主自己的浮层面板用 `Panel::overlay()` 跟随它，`lifted()` 已经包含。实色材质不受影响。
+- 半透明的面板别用 GPUI 的 `.shadow()`，它在面板底下也会画，透出来就是一块灰。用 `cast(圆角, 阴影)` 放在玻璃之前，或在绘制时调用 `paint_cast`，只画轮廓外面。它需要 Natsu 在 `59acfc15` 之后的 gpui-pre，更早的版本会漏掉两侧的投影。`lifted()` 已经这样处理。
 - 浮层里再打开的浮层总在父层前面。宿主自己的弹窗、菜单也请用 `float(层级, 内容)` 代替 GPUI 的 `deferred`，否则本库的下拉列表无法得知外面还有一层，会画到弹窗后面。并排的浮层按层级数字排前后。自己处理“点到外面就关闭”的浮层，每次 render 建一个 `Layer`，用 `float(..).layer(&layer)` 交进去，关闭前先问 `layer.holds(位置)`，点在子浮层里就不要关。
 - 控件靠 `fill`、`fill_hover`、`fill_pressed` 区分状态。自定义控件请沿用这三档，不另加描边。
 - 默认功能集只绘制实色。开启 `glass` 需要 Natsu 的 `backdrop_blur_marker`。Windows 支持磨砂，macOS 保留磨砂调用路径，Linux 在这版使用实色。

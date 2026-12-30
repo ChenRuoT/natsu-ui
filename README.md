@@ -1,6 +1,6 @@
 # Natsu UI
 
-原生 GPUI 桌面组件库。当前版本 0.5.3，提供 71 个组件、57 个内置图标、18 套强调色和 10 套光场配色。库与交互陈列共用 Rust 实现。陈列用模拟数据，关闭后不保存状态。
+原生 GPUI 桌面组件库。当前版本 0.5.4，提供 71 个组件、57 个内置图标、18 套强调色和 10 套光场配色。库与交互陈列共用 Rust 实现。陈列用模拟数据，关闭后不保存状态。
 
 [组件索引](docs/components.md) · [验证与截图](proof/README.md) · [设计规格](docs/design.zh-CN.md) · [参考资料库](docs/references/README.md) · [第五轮样稿](design/round-5/README.md)
 

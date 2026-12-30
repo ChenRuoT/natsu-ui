@@ -1,5 +1,7 @@
 use crate::{ActiveTheme, Mode, PANEL, Theme, layer::claim};
-use gpui::{App, Bounds, BoxShadow, Div, Hsla, Pixels, Window, canvas, div, fill, prelude::*, px};
+use gpui::{
+    App, Bounds, BoxShadow, Corners, Div, Hsla, Pixels, Window, canvas, div, fill, prelude::*, px,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Material {
@@ -211,8 +213,78 @@ fn unit(x: f32) -> f32 {
     if x.is_finite() { x.clamp(0., 1.) } else { 0.55 }
 }
 
-/// The shadow of an opaque floating surface. GPUI draws it under the surface as
-/// well, so translucent ones get the weaker `depth` they can carry.
+/// The parts of the window around a rounded box, in whole device pixels, so
+/// that no two of them share one. The corners are cut row by row.
+fn around(bounds: Bounds<Pixels>, corners: Corners<Pixels>, scale: f32) -> Vec<Bounds<Pixels>> {
+    const FAR: f32 = 1e5;
+    let edge = |v: Pixels| (v.as_f32() * scale).round();
+    let (left, right) = (edge(bounds.left()), edge(bounds.right()));
+    let (top, bottom) = (edge(bounds.top()), edge(bounds.bottom()));
+    let most = ((right - left).min(bottom - top) / 2.).max(0.);
+    let r = corners.map(|r| (r.as_f32() * scale).clamp(0., most));
+    // Masks are rounded outwards. A quarter less lands on the pixel meant.
+    let part = |x0: f32, y0: f32, x1: f32, y1: f32| {
+        let at = |x: f32, y: f32| gpui::point(px(x / scale), px(y / scale));
+        Bounds::from_corners(at(x0 + 0.25, y0 + 0.25), at(x1 - 0.25, y1 - 0.25))
+    };
+    let mut parts = vec![part(-FAR, -FAR, FAR, top), part(-FAR, bottom, FAR, FAR)];
+    let rows = r
+        .top_left
+        .max(r.top_right)
+        .max(r.bottom_left)
+        .max(r.bottom_right);
+    let rows = rows.ceil().min(((bottom - top) / 2.).floor());
+    if bottom - top > 2. * rows {
+        parts.push(part(-FAR, top + rows, left, bottom - rows));
+        parts.push(part(right, top + rows, FAR, bottom - rows));
+    }
+    for row in 0..rows as usize {
+        let row = row as f32;
+        // The edge itself is blended, so stop where it begins.
+        let cut = |r: f32| {
+            let up = (r - row - 0.5).max(0.);
+            (r - (r * r - up * up).max(0.).sqrt()).floor()
+        };
+        for (y, a, b) in [
+            (top + row, r.top_left, r.top_right),
+            (bottom - row - 1., r.bottom_left, r.bottom_right),
+        ] {
+            parts.push(part(-FAR, y, left + cut(a), y + 1.));
+            parts.push(part(right - cut(b), y, FAR, y + 1.));
+        }
+    }
+    parts
+}
+/// Paints the shadows of a rounded box around it and not under it, as CSS does.
+/// GPUI fills the box as well, which shows through glass as a grey stain.
+pub fn paint_cast(
+    bounds: Bounds<Pixels>,
+    corners: Corners<Pixels>,
+    shadows: &[BoxShadow],
+    w: &mut Window,
+) {
+    for bounds_of_part in around(bounds, corners, w.scale_factor()) {
+        let mask = gpui::ContentMask {
+            bounds: bounds_of_part,
+        };
+        w.with_content_mask(Some(mask), |w| {
+            w.paint_drop_shadows(bounds, corners, shadows)
+        });
+    }
+}
+/// [`paint_cast`] around a relative parent. Put it before the parent's glass.
+/// A parent that clips its content clips this too. Put it beside one then.
+pub fn cast(radius: Pixels, shadows: Vec<BoxShadow>) -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, w, _| paint_cast(bounds, Corners::all(radius), &shadows, w),
+    )
+    .absolute()
+    .inset_0()
+    .size_full()
+}
+
+/// The shadow of a floating surface. Translucent ones get a weaker `depth`.
 pub(crate) fn shadow(t: Theme, depth: f32) -> Vec<BoxShadow> {
     let depth = depth * if t.mode == Mode::Dark { 2.6 } else { 1. };
     let ink: Hsla = gpui::rgb(0x090e1a).into();
@@ -321,12 +393,13 @@ impl RenderOnce for Panel {
             .relative()
             .rounded(self.radius)
             .when(self.expanded, |v| v.size_full())
+            .when(self.lifted && material == Material::Solid, |v| {
+                v.shadow(shadow(t, 1.))
+            })
+            // Glass drawn in one pass brings its own.
             .when(
-                self.lifted && (material == Material::Solid || !GLASS_PASS),
-                |v| {
-                    let solid = material == Material::Solid;
-                    v.shadow(shadow(t, if solid { 1. } else { 0.4 }))
-                },
+                self.lifted && material != Material::Solid && !GLASS_PASS,
+                |v| v.child(cast(self.radius, shadow(t, 0.7))),
             )
             .child(
                 canvas(
@@ -371,6 +444,46 @@ mod tests {
     /// Of the backdrop, `window` and then a group on it leave this much.
     fn left(window: f32, group: Hsla) -> f32 {
         (1. - window) * (1. - group.a)
+    }
+    #[test]
+    fn a_shadow_goes_around_its_box_without_a_gap_or_an_overlap() {
+        for (scale, radius) in [(1., 12.), (1.25, 12.), (1.5, 0.), (2., 40.)] {
+            let at = |x: f32, y: f32| gpui::point(px(x), px(y));
+            let bounds = Bounds::from_corners(at(10.3, 20.7), at(90.3, 70.));
+            let parts = around(bounds, Corners::all(px(radius)), scale);
+            // As a mask is snapped: outwards, to whole pixels.
+            let hits = |x: f32, y: f32| {
+                let inside = |p: &&Bounds<Pixels>| {
+                    let v = |v: Pixels| v.as_f32() * scale;
+                    (v(p.left()).floor()..v(p.right()).ceil()).contains(&x)
+                        && (v(p.top()).floor()..v(p.bottom()).ceil()).contains(&y)
+                };
+                parts.iter().filter(inside).count()
+            };
+            for x in 0..(100. * scale) as i32 {
+                for y in 0..(80. * scale) as i32 {
+                    let (x, y) = (x as f32 + 0.5, y as f32 + 0.5);
+                    let near = |a: f32, b: f32, v: f32| {
+                        let (a, b) = ((a * scale).round(), (b * scale).round());
+                        (a, b, (a - v).max(v - b).max(0.))
+                    };
+                    let (.., dx) = near(10.3, 90.3, x);
+                    let (.., dy) = near(20.7, 70., y);
+                    let outside = dx > 0. || dy > 0.;
+                    assert!(hits(x, y) <= 1, "{scale} {x} {y}");
+                    if outside {
+                        assert_eq!(hits(x, y), 1, "{scale} {x} {y}");
+                    }
+                }
+            }
+            // The middle is free of it, and with a radius the corner is not.
+            assert_eq!(
+                hits((50. * scale).floor() + 0.5, (45. * scale).floor() + 0.5),
+                0
+            );
+            let corner = ((10.3 * scale).round() + 0.5, (20.7 * scale).round() + 0.5);
+            assert_eq!(hits(corner.0, corner.1), (radius > 0.) as usize);
+        }
     }
     #[test]
     fn the_opacity_of_the_window_counts_once_in_a_group() {
