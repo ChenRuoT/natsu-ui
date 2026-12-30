@@ -9,7 +9,7 @@ include = ["src/**","assets/**","LICENSE","NOTICE","licenses/**","README.md","Ca
 
 [workspace]
 resolver = "2"
-exclude = ["vendor/gpui-pre-windows", "design/round-5/native"]
+exclude = ["vendor/gpui-pre-windows", "design/round-5/native", "design/round-6"]
 
 [features]
 default = []

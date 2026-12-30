@@ -1,6 +1,6 @@
 # Natsu UI
 
-制作或修改 GPUI 界面时先查 [组件索引](docs/components.md)。可运行的用例在 [examples/gallery](examples/gallery/)。五轮视觉探索保存在 design 下，原型不作为正式 API。
+制作或修改 GPUI 界面时先查 [组件索引](docs/components.md)。可运行的用例在 [examples/gallery](examples/gallery/)。六轮视觉探索保存在 design 下，原型不作为正式 API。
 
 1. 库内保留通用语义、交互和视觉规则，所有文案、翻译、应用数据与副作用留给宿主。优先直接复用组件。需要新样式时用具名变体。
 2. 使用 `cx.theme()` 和已有尺寸令牌。花园色只出现在光场，强调色用于选择、操作和焦点。控件保持清晰平整，阴影留给浮层。

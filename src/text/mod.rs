@@ -130,7 +130,7 @@ impl TextInput {
         self
     }
     /// Without a shell of its own, for use inside another control.
-    pub(crate) fn bare(mut self) -> Self {
+    pub fn bare(mut self) -> Self {
         self.bare = true;
         self
     }

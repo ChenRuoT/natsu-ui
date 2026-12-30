@@ -1,0 +1,28 @@
+[package]
+name = "natsu-sidebar-study"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+resolver = "2"
+
+[dependencies]
+natsu-ui = { path = "../..", features = ["liquid"] }
+gpui = { package = "gpui-pre", version = "=0.3.9", default-features = false, features = ["test-support"] }
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.9", default-features = false, features = ["font-kit", "runtime_shaders", "x11", "wayland", "test-support"] }
+
+# The same patches as the library.
+[patch.crates-io]
+gpui-pre = { git = "https://github.com/ChenRuoT/natsu", rev = "59acfc154e23f477b5a8d006b8c12682964392ab" }
+gpui-pre-apple = { git = "https://github.com/ChenRuoT/natsu", rev = "59acfc154e23f477b5a8d006b8c12682964392ab" }
+gpui-pre-macos = { git = "https://github.com/ChenRuoT/natsu", rev = "59acfc154e23f477b5a8d006b8c12682964392ab" }
+gpui-pre-linux = { git = "https://github.com/ChenRuoT/natsu", rev = "59acfc154e23f477b5a8d006b8c12682964392ab" }
+gpui-pre-windows = { path = "../../vendor/gpui-pre-windows" }
+
+[profile.dev]
+debug = 0
+incremental = false
+
+[profile.dev.package.natsu-ui]
+opt-level = 1

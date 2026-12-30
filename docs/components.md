@@ -29,7 +29,7 @@
 
 | 需要 | 组件与最短调用 | 行为和边界 |
 | --- | --- | --- |
-| 单行或多行文本 | [TextInput](../src/text/mod.rs) · `TextInput::new(id, label, value).on_change(f)` | 支持输入法、选区、剪贴板、撤销重做、双击选词。rows(最少, 最多) 变为多行并自动增高。另有 limit、secret、clearable、invalid、icon、suffix、trailing、on_submit。 |
+| 单行或多行文本 | [TextInput](../src/text/mod.rs) · `TextInput::new(id, label, value).on_change(f)` | 支持输入法、选区、剪贴板、撤销重做、双击选词。rows(最少, 最多) 变为多行并自动增高。另有 limit、secret、clearable、invalid、icon、suffix、trailing、on_submit。放进自带底色的卡片时用 bare 去掉自身的底色和留白。 |
 | 搜索 | `TextInput::search(id, label, value)` | 带放大镜，Esc 清空。 |
 | 可输入的选择 | [Combobox](../src/menu.rs) · `Combobox::new(id, label, value, options)` | 建议随输入收窄，任何文字都是有效值。只允许选现有项时用 Select。 |
 | 多个标签 | [TagInput](../src/entry.rs) · `TagInput::new(id, label, tags, remove)` | Enter、逗号或粘贴添加，重复的只留一个。空白时退格删除最后一个。 |
